@@ -26,7 +26,9 @@ h2{font-size:15px;color:var(--muted);font-weight:600;margin:22px 0 10px;text-tra
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .tile{position:relative;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 12px;min-height:104px;text-align:left;color:var(--text);font:inherit;display:flex;flex-direction:column;justify-content:space-between}
 .tile:active{transform:scale(.98)}
-.tile .name{font-weight:700;font-size:16px;line-height:1.2}
+.tile .name{font-weight:700;font-size:16px;line-height:1.2;display:flex;align-items:center;gap:8px;padding-right:18px}
+.ico{width:34px;height:34px;flex:none;color:var(--accent)}
+.ico svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .tile .last{color:var(--muted);font-size:13px;margin-top:6px}
 .tile.done{border-color:var(--accent2);background:linear-gradient(180deg,#33301f,var(--card))}
 .tile .check{position:absolute;top:10px;right:10px;color:var(--accent);font-weight:800}
@@ -147,6 +149,27 @@ const num = (v,d=1) => (Math.round(v*10**d)/10**d).toLocaleString('de-AT');
 const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 function alertToast(t){ const el=$('#toast'); el.textContent=t; el.classList.add('show'); setTimeout(()=>el.classList.remove('show'),1500); }
 
+
+/* ---------- eigene Symbole (Strichfiguren) ---------- */
+const ICONS = {
+  brust:  '<circle cx="9" cy="6" r="2.4"/><path d="M9 9v8M9 11h8M17 9v4M5 21l4-4h4l1 4M4 8v13"/><path d="M19 11h2" opacity=".6"/>',
+  lat:    '<circle cx="12" cy="9" r="2.4"/><path d="M4 3h16M7 3l3 5M17 3l-3 5M12 12v6M8 21h8"/><path d="M12 1v0" />',
+  rudern: '<circle cx="8" cy="6" r="2.4"/><path d="M8 9l1 7M9 12h7M21 12h-2M5 21l4-5h6l1 5M3 12h0"/><path d="M18 9v6"/>',
+  schulter:'<circle cx="12" cy="8" r="2.4"/><path d="M5 2h14M8 2v4l4 5 4-5V2M12 11v7M8 21h8"/>',
+  pallof: '<circle cx="11" cy="4.5" r="2.2"/><path d="M11 7v8M11 10h7M11 15l-3 6M11 15l3 6M21 4v16M21 10h-3"/>',
+  beinpresse:'<circle cx="5" cy="15" r="2.2"/><path d="M7 16l5-2M12 14l3-5 4 3M20 6l-3 9M3 21h11"/>',
+  beinbeuger:'<circle cx="4" cy="11" r="2.2"/><path d="M7 12h10M17 12l2-6M2 16h20M8 16v5M18 16v5"/>',
+  ruecken:'<circle cx="17" cy="6" r="2.2"/><path d="M15 8l-6 6M9 14l-1 7M9 14l3 7M4 12l3 3M19 3l1-2"/><path d="M14 13l3 0"/>',
+  default:'<path d="M3 9v6M6 7v10M18 7v10M21 9v6M6 12h12"/>'
+};
+function iconFor(name){
+  const n = name.toLowerCase();
+  const k = n.includes('brust')?'brust': n.includes('lat')?'lat': n.includes('ruder')||n.includes('row')?'rudern':
+            n.includes('schulter')?'schulter': n.includes('pallof')?'pallof': n.includes('beinpresse')?'beinpresse':
+            n.includes('beuger')||n.includes('curl')?'beinbeuger': n.includes('rücken')||n.includes('ruecken')||n.includes('back')?'ruecken':'default';
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
+}
+
 /* ---------- Gym ---------- */
 function lastEntry(exId, excludeToday){
   const t = today();
@@ -169,7 +192,7 @@ function renderTiles(){
     const w = todayE ? todayE.sets[0].w : last ? (due ? last.sets[0].w + ex.inc : last.sets[0].w) : null;
     return `<button class="tile ${todayE?'done':''}" data-ex="${ex.id}">
       ${todayE?'<span class="check">✓</span>':''}
-      <div class="name">${esc(ex.name)}</div>
+      <div class="name"><span class="ico">${iconFor(ex.name)}</span><span>${esc(ex.name)}</span></div>
       ${w!==null?`<div class="w ${due?'up':''}">${num(w,2)} <small>kg${due?' ↑':''}</small></div>`:''}
       ${ex.setup?`<div class="setup">⚙︎ ${esc(ex.setup)}</div>`:''}
       <div class="last">${last ? `Zuletzt: ${s} Wdh. · ${last.date===t?'heute':fmtDate(last.date)}` : 'noch keine Daten'}</div>
