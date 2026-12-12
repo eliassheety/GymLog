@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a1b1d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Gym Log</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<style>
+:root{
+  --bg:#1a1b1d; --card:#26282b; --card2:#303236; --line:#3d4045;
+  --text:#f1f1f1; --muted:#9a9ca1; --accent:#f5c518; --accent2:#b8940f;
+  --warn:#ffd84d; --danger:#e5604d; --r:16px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{padding:calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 90px)}
+header{display:flex;align-items:center;justify-content:space-between;margin:4px 0 14px}
+h1{font-size:22px;margin:0}
+h2{font-size:15px;color:var(--muted);font-weight:600;margin:22px 0 10px;text-transform:uppercase;letter-spacing:.04em}
+.iconbtn{background:var(--card);border:1px solid var(--line);color:var(--text);border-radius:12px;width:44px;height:44px;font-size:20px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{position:relative;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 12px;min-height:104px;text-align:left;color:var(--text);font:inherit;display:flex;flex-direction:column;justify-content:space-between}
+.tile:active{transform:scale(.98)}
+.tile .name{font-weight:700;font-size:16px;line-height:1.2}
+.tile .last{color:var(--muted);font-size:13px;margin-top:6px}
+.tile.done{border-color:var(--accent2);background:linear-gradient(180deg,#33301f,var(--card))}
+.tile .check{position:absolute;top:10px;right:10px;color:var(--accent);font-weight:800}
+.badge{display:inline-block;margin-top:8px;background:transparent;border:1.5px solid var(--warn);color:var(--warn);border-radius:999px;padding:3px 9px;font-size:12px;font-weight:700;align-self:flex-start}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#141517ee;backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:6px 8px calc(env(safe-area-inset-bottom) + 6px)}
+nav button{flex:1;background:none;border:0;color:var(--muted);font:inherit;font-size:13px;padding:8px 0;border-radius:12px}
+nav button span{display:block;font-size:22px}
+nav button.on{color:var(--accent);background:#2a2716}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.stepper{display:flex;align-items:center;gap:6px}
+.stepper button{width:48px;height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--text);font-size:22px;font-weight:700}
+.stepper input{width:76px;height:48px;text-align:center;border-radius:12px;border:1px solid var(--line);background:#1f2023;color:var(--text);font-size:20px;font-weight:700}
+.field{margin:12px 0}
+.field label{display:block;color:var(--muted);font-size:13px;margin-bottom:6px}
+.big{width:100%;height:56px;border:0;border-radius:14px;background:var(--accent);color:#1a1400;font:inherit;font-size:18px;font-weight:800;margin-top:14px}
+.big.sec{background:var(--card2);color:var(--text);border:1px solid var(--line)}
+.big.warn{background:var(--warn);color:#241900}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.stat{background:var(--card2);border-radius:12px;padding:10px 12px}
+.stat b{display:block;font-size:24px}
+.stat small{color:var(--muted)}
+.list .item{padding:10px 0;border-bottom:1px solid var(--line)}
+.list .item:last-child{border:0}
+.muted{color:var(--muted);font-size:13px}
+.day{margin-top:10px}
+.del{background:none;border:0;color:var(--danger);font:inherit;font-size:13px;padding:4px}
+/* sheet */
+.backdrop{position:fixed;inset:0;background:#000a;display:none;z-index:10}
+.sheet{position:fixed;left:0;right:0;bottom:0;max-height:92vh;overflow:auto;background:var(--bg);border-top:1px solid var(--line);border-radius:22px 22px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom) + 18px);transform:translateY(105%);transition:transform .22s ease;z-index:11}
+.sheet{visibility:hidden}.sheet.open{transform:none;visibility:visible}
+.backdrop.open{display:block}
+.setrow{display:grid;grid-template-columns:34px 1fr 1fr;gap:8px;align-items:center;margin:10px 0}
+.setrow .n{color:var(--muted);font-weight:700;text-align:center}
+.setrow .stepper{gap:4px}
+.setrow .stepper button{width:38px;height:46px;font-size:20px}
+.setrow .stepper input{width:100%;min-width:0;height:46px;font-size:18px}
+.setrow .stepper{display:grid;grid-template-columns:38px 1fr 38px}
+.unit{font-size:11px;color:var(--muted);text-align:center;margin-top:2px}
+.hint{background:#2f2c1c;border:1px solid #6b5a14;color:var(--warn);border-radius:12px;padding:10px 12px;margin:10px 0;font-size:14px}
+input[type=text],input[type=number].plain{width:100%;height:44px;border-radius:10px;border:1px solid var(--line);background:#1f2023;color:var(--text);font:inherit;padding:0 10px}
+.exedit{display:grid;grid-template-columns:1fr 64px 64px 36px;gap:6px;align-items:center;margin:6px 0}
+.exedit input{height:42px}
+.toast{white-space:nowrap;position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--accent);color:#1a1400;font-weight:800;padding:10px 16px;border-radius:999px;opacity:0;transition:opacity .2s;z-index:20;pointer-events:none}
+.toast.show{opacity:1}
+.hidden{display:none}
+</style>
+</head>
+<body>
+
+<header>
+  <h1 id="title">Gym</h1>
+  <button class="iconbtn" id="settingsBtn" aria-label="Einstellungen">⚙︎</button>
+</header>
+
+<main>
+  <section id="view-gym">
+    <div class="muted" id="gymToday"></div>
+    <div class="grid" id="tiles" style="margin-top:10px"></div>
+  </section>
+
+  <section id="view-tread" class="hidden">
+    <div class="card">
+      <div class="field"><label>Geschwindigkeit (km/h)</label>
+        <div class="stepper" data-key="speed" data-step="0.1" data-min="0.5" data-max="20"></div></div>
+      <div class="field"><label>Steigung (%)</label>
+        <div class="stepper" data-key="incline" data-step="0.5" data-min="0" data-max="15"></div></div>
+      <div class="field"><label>Dauer (Minuten)</label>
+        <div class="stepper" data-key="minutes" data-step="5" data-min="1" data-max="300"></div></div>
+      <div class="stats">
+        <div class="stat"><small>Strecke</small><b id="tDist">–</b></div>
+        <div class="stat"><small>Echte Schritte</small><b id="tSteps">–</b></div>
+        <div class="stat" style="grid-column:span 2"><small>Schrittäquivalent mit Steigung</small><b id="tEq">–</b>
+          <small id="tFactor"></small></div>
+      </div>
+      <button class="big" id="saveTread">Einheit speichern</button>
+    </div>
+    <h2>Diese Woche</h2>
+    <div class="card" id="treadWeek"></div>
+  </section>
+
+  <section id="view-hist" class="hidden">
+    <div id="history"></div>
+  </section>
+</main>
+
+<nav>
+  <button data-view="gym" class="on"><span>🏋️</span>Gym</button>
+  <button data-view="tread"><span>🚶</span>Laufband</button>
+  <button data-view="hist"><span>📈</span>Verlauf</button>
+</nav>
+
+<div class="backdrop" id="backdrop"></div>
+<div class="sheet" id="sheet"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+const KEY = 'gymlog.v1';
+const DEFAULT_EX = [
+  ['Brustpresse',10,5],['Latzug',10,5],['Rudern (Low Row)',10,5],['Schulterpresse',10,5],
+  ['Pallof Press',12,2.5],['Beinpresse',10,5],['Beinbeuger',10,5],['Rückenstrecker',12,5]
+].map(([name,target,inc],i)=>({id:'ex'+(i+1),name,target,inc}));
+
+function load(){
+  try{ const d = JSON.parse(localStorage.getItem(KEY)); if(d && d.settings) return d; }catch(e){}
+  return {settings:{heightCm:177, exercises:DEFAULT_EX, lastTread:{speed:4.5,incline:8,minutes:30}}, gym:[], tread:[]};
+}
+let db = load();
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){ alertToast('Speichern fehlgeschlagen'); } }
+
+const $ = s => document.querySelector(s);
+const today = () => { const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
+const fmtDate = iso => new Date(iso+'T12:00').toLocaleDateString('de-AT',{weekday:'short',day:'2-digit',month:'2-digit'});
+const num = (v,d=1) => (Math.round(v*10**d)/10**d).toLocaleString('de-AT');
+const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+function alertToast(t){ const el=$('#toast'); el.textContent=t; el.classList.add('show'); setTimeout(()=>el.classList.remove('show'),1500); }
+
+/* ---------- Gym ---------- */
+function lastEntry(exId, excludeToday){
+  const t = today();
+  return db.gym.filter(e=>e.exId===exId && !(excludeToday && e.date===t)).sort((a,b)=>b.ts-a.ts)[0];
+}
+function progressDue(ex, entry){
+  return !!entry && entry.sets.length>=3 && entry.sets[2].r >= ex.target;
+}
+function renderTiles(){
+  const t = today();
+  const done = db.settings.exercises.filter(ex=>db.gym.some(e=>e.exId===ex.id && e.date===t)).length;
+  $('#gymToday').textContent = done ? `Heute: ${done} von ${db.settings.exercises.length} Übungen erledigt` : 'Tippe auf eine Übung, um sie einzutragen.';
+  $('#tiles').innerHTML = db.settings.exercises.map(ex=>{
+    const todayE = db.gym.find(e=>e.exId===ex.id && e.date===t);
+    const last = lastEntry(ex.id);
+    const ref = todayE ? lastEntry(ex.id,true) : last; // for badge: based on last finished session before today
+    const due = !todayE && progressDue(ex, last);
+    const s = last ? last.sets.map(x=>x.r).join('/') : '';
+    return `<button class="tile ${todayE?'done':''}" data-ex="${ex.id}">
+      ${todayE?'<span class="check">✓</span>':''}
+      <div class="name">${esc(ex.name)}</div>
+      <div class="last">${last ? `${num(last.sets[0].w)} kg · ${s} Wdh.<br>${last.date===t?'heute':fmtDate(last.date)}` : 'noch keine Daten'}</div>
+      ${due?`<span class="badge">↑ +${num(ex.inc)} kg</span>`:''}
+    </button>`;
+  }).join('');
+}
+function esc(s){ return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+let edit = null;
+function openExercise(exId){
+  const ex = db.settings.exercises.find(e=>e.id===exId);
+  const t = today();
+  const todayE = db.gym.find(e=>e.exId===exId && e.date===t);
+  const prev = lastEntry(exId,true);
+  const base = todayE || prev;
+  const sets = base ? base.sets.map(s=>({...s})) : [0,1,2].map(()=>({w:20,r:ex.target}));
+  while(sets.length<3) sets.push({...sets[sets.length-1]});
+  edit = {ex, sets, existing: todayE};
+  const due = !todayE && progressDue(ex, prev);
+  const sh = $('#sheet');
+  sh.innerHTML = `
+    <div class="row"><h1 style="font-size:20px">${esc(ex.name)}</h1><button class="iconbtn" id="closeSheet">✕</button></div>
+    <div class="muted">${prev?`Letztes Mal (${fmtDate(prev.date)}): ${prev.sets.map(s=>num(s.w)+'×'+s.r).join(' · ')}`:'Erste Einheit – Startwerte anpassen.'} · Ziel ${ex.target} Wdh.</div>
+    ${due?`<div class="hint">Letztes Mal hast du im 3. Satz ${prev.sets[2].r} Wdh. geschafft – Zeit für mehr Gewicht.
+      <button class="big warn" id="bumpBtn" style="height:44px;font-size:16px;margin-top:8px">+${num(ex.inc)} kg für alle Sätze</button></div>`:''}
+    <div id="setRows"></div>
+    <button class="big" id="saveSets">✓ Passt – speichern</button>
+    ${todayE?'<button class="big sec" id="delToday">Heutigen Eintrag löschen</button>':''}`;
+  renderSetRows();
+  $('#closeSheet').onclick = closeSheet;
+  $('#saveSets').onclick = saveSets;
+  if(due) $('#bumpBtn').onclick = ()=>{ edit.sets.forEach(s=>s.w=+(s.w+ex.inc).toFixed(2)); renderSetRows(); $('#bumpBtn').closest('.hint').remove(); };
+  if(todayE) $('#delToday').onclick = ()=>{ db.gym = db.gym.filter(e=>e!==todayE); save(); closeSheet(); renderAll(); alertToast('Gelöscht'); };
+  openSheet();
+}
+function renderSetRows(){
+  const ex = edit.ex;
+  $('#setRows').innerHTML = edit.sets.map((s,i)=>`
+    <div class="setrow">
+      <div class="n">${i+1}</div>
+      <div><div class="stepper"><button data-i="${i}" data-f="w" data-d="-1">−</button><input inputmode="decimal" data-i="${i}" data-f="w" value="${num(s.w,2)}"><button data-i="${i}" data-f="w" data-d="1">+</button></div><div class="unit">kg</div></div>
+      <div><div class="stepper"><button data-i="${i}" data-f="r" data-d="-1">−</button><input inputmode="numeric" data-i="${i}" data-f="r" value="${s.r}"><button data-i="${i}" data-f="r" data-d="1">+</button></div><div class="unit">Wdh.</div></div>
+    </div>`).join('');
+  $('#setRows').querySelectorAll('button').forEach(b=>b.onclick=()=>{
+    const i=+b.dataset.i, f=b.dataset.f, d=+b.dataset.d;
+    const step = f==='w' ? ex.inc : 1;
+    const nv = Math.max(0, +(edit.sets[i][f] + d*step).toFixed(2));
+    // changing set i also carries forward to later sets that had the same value (fast entry)
+    const old = edit.sets[i][f];
+    for(let k=i;k<edit.sets.length;k++){ if(k===i || edit.sets[k][f]===old) edit.sets[k][f]=nv; else break; }
+    renderSetRows();
+  });
+  $('#setRows').querySelectorAll('input').forEach(inp=>inp.onchange=()=>{
+    const v = parseFloat(inp.value.replace(',','.'));
+    if(!isNaN(v) && v>=0) edit.sets[+inp.dataset.i][inp.dataset.f] = inp.dataset.f==='r'?Math.round(v):v;
+    renderSetRows();
+  });
+}
+function saveSets(){
+  document.activeElement && document.activeElement.blur();
+  const t = today();
+  db.gym = db.gym.filter(e=>!(e.exId===edit.ex.id && e.date===t));
+  db.gym.push({id:uid(), date:t, ts:Date.now(), exId:edit.ex.id, sets:edit.sets.map(s=>({w:s.w,r:s.r}))});
+  save(); closeSheet(); renderAll();
+  alertToast(progressDue(edit.ex, {sets:edit.sets}) ? 'Gespeichert – nächstes Mal mehr Gewicht 💪' : 'Gespeichert ✓');
+}
+function openSheet(){ $('#sheet').classList.add('open'); $('#backdrop').classList.add('open'); }
+function closeSheet(){ $('#sheet').classList.remove('open'); $('#backdrop').classList.remove('open'); }
+$('#backdrop').onclick = closeSheet;
+$('#tiles').onclick = e=>{ const b=e.target.closest('.tile'); if(b) openExercise(b.dataset.ex); };
+
+/* ---------- Laufband ---------- */
+const tread = {...db.settings.lastTread};
+function stepLength(){ return db.settings.heightCm*0.415/100; } // m, Gehen
+function treadCalc(speed,incline,minutes){
+  const km = speed*minutes/60;
+  const steps = km*1000/stepLength();
+  // ACSM-Gehformel: VO2 = 0.1·v + 1.8·v·Steigung (+3.5 Ruhe). Netto-Faktor ggü. flach = 1 + 18·Steigung
+  const factor = 1 + 18*(incline/100);
+  return {km, steps, eq: steps*factor, factor};
+}
+function buildSteppers(){
+  document.querySelectorAll('#view-tread .stepper').forEach(st=>{
+    const k=st.dataset.key, step=+st.dataset.step;
+    st.innerHTML = `<button data-d="-1">−</button><input inputmode="decimal"><button data-d="1">+</button>`;
+    const inp = st.querySelector('input');
+    const clamp = v => Math.min(+st.dataset.max, Math.max(+st.dataset.min, v));
+    const show = ()=>{ inp.value = num(tread[k], k==='minutes'?0:1); updateTread(); };
+    st.querySelectorAll('button').forEach(b=>b.onclick=()=>{ tread[k]=clamp(+(tread[k]+(+b.dataset.d)*step).toFixed(1)); show(); });
+    inp.onchange=()=>{ const v=parseFloat(inp.value.replace(',','.')); if(!isNaN(v)) tread[k]=clamp(v); show(); };
+    show();
+  });
+}
+function updateTread(){
+  const c = treadCalc(tread.speed,tread.incline,tread.minutes);
+  $('#tDist').textContent = num(c.km,2)+' km';
+  $('#tSteps').textContent = Math.round(c.steps).toLocaleString('de-AT');
+  $('#tEq').textContent = Math.round(c.eq).toLocaleString('de-AT');
+  $('#tFactor').textContent = tread.incline>0 ? `× ${num(c.factor,2)} – so viele Schritte in der Ebene bräuchtest du für denselben Energieverbrauch` : 'ohne Steigung = echte Schritte';
+}
+$('#saveTread').onclick = ()=>{
+  db.tread.push({id:uid(), date:today(), ts:Date.now(), speed:tread.speed, incline:tread.incline, minutes:tread.minutes});
+  db.settings.lastTread = {...tread};
+  save(); renderAll(); alertToast('Laufband gespeichert ✓');
+};
+function weekStart(){ const d=new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate()-((d.getDay()+6)%7)); return d.getTime(); }
+function renderTreadWeek(){
+  const ws = weekStart();
+  const list = db.tread.filter(x=>x.ts>=ws).sort((a,b)=>b.ts-a.ts);
+  if(!list.length){ $('#treadWeek').innerHTML='<div class="muted">Diese Woche noch keine Einheit.</div>'; return; }
+  let km=0,st=0,eq=0,min=0;
+  const rows = list.map(x=>{ const c=treadCalc(x.speed,x.incline,x.minutes); km+=c.km; st+=c.steps; eq+=c.eq; min+=x.minutes;
+    return `<div class="item row"><div><b>${fmtDate(x.date)}</b> · ${x.minutes} min · ${num(x.speed)} km/h · ${num(x.incline)} %<br><span class="muted">${Math.round(c.steps).toLocaleString('de-AT')} Schritte · Äquiv. ${Math.round(c.eq).toLocaleString('de-AT')}</span></div><button class="del" data-del="${x.id}">✕</button></div>`; }).join('');
+  $('#treadWeek').innerHTML = `<div class="stats" style="margin:0 0 8px">
+      <div class="stat"><small>Minuten · km</small><b>${min} · ${num(km)}</b></div>
+      <div class="stat"><small>Schritte / Äquiv.</small><b>${Math.round(st/1000)}k / ${Math.round(eq/1000)}k</b></div></div>
+    <div class="list">${rows}</div>`;
+  $('#treadWeek').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{ if(confirmDel()){ db.tread=db.tread.filter(x=>x.id!==b.dataset.del); save(); renderAll(); } });
+}
+let delArm=0;
+function confirmDel(){ const n=Date.now(); if(n-delArm<2500){ delArm=0; return true; } delArm=n; alertToast('Zum Löschen nochmal tippen'); return false; }
+
+/* ---------- Verlauf ---------- */
+function renderHistory(){
+  const days = {};
+  db.gym.forEach(e=>(days[e.date]=days[e.date]||{gym:[],tread:[]}).gym.push(e));
+  db.tread.forEach(e=>(days[e.date]=days[e.date]||{gym:[],tread:[]}).tread.push(e));
+  const keys = Object.keys(days).sort().reverse();
+  if(!keys.length){ $('#history').innerHTML='<div class="card muted">Noch keine Einträge.</div>'; return; }
+  const exName = id => (db.settings.exercises.find(x=>x.id===id)||{name:'(gelöschte Übung)'}).name;
+  $('#history').innerHTML = keys.slice(0,60).map(k=>{
+    const d=days[k];
+    return `<div class="card day"><b>${fmtDate(k)}</b>
+      <div class="list">${d.gym.map(e=>`<div class="item row"><span>${esc(exName(e.exId))}</span><span class="muted">${e.sets.map(s=>num(s.w)+'×'+s.r).join(' · ')}</span></div>`).join('')}
+      ${d.tread.map(x=>{const c=treadCalc(x.speed,x.incline,x.minutes);return `<div class="item row"><span>🚶 Laufband ${x.minutes} min</span><span class="muted">${num(x.speed)} km/h · ${num(x.incline)} % · ≈${Math.round(c.eq).toLocaleString('de-AT')}</span></div>`}).join('')}</div></div>`;
+  }).join('');
+}
+
+/* ---------- Einstellungen ---------- */
+function openSettings(){
+  const sh=$('#sheet');
+  const exs = db.settings.exercises.map(e=>({...e}));
+  const draw = ()=>{
+    sh.innerHTML = `<div class="row"><h1 style="font-size:20px">Einstellungen</h1><button class="iconbtn" id="closeSheet">✕</button></div>
+    <div class="field"><label>Körpergröße (cm) – für die Schrittlänge</label><input type="number" class="plain" id="hIn" value="${db.settings.heightCm}"></div>
+    <h2>Übungen</h2>
+    <div class="exedit muted" style="font-size:12px"><span>Name</span><span>Ziel-Wdh.</span><span>+kg</span><span></span></div>
+    ${exs.map((e,i)=>`<div class="exedit"><input type="text" data-i="${i}" data-f="name" value="${esc(e.name)}"><input type="number" class="plain" data-i="${i}" data-f="target" value="${e.target}"><input type="number" step="0.5" class="plain" data-i="${i}" data-f="inc" value="${e.inc}"><button class="del" data-rm="${i}">✕</button></div>`).join('')}
+    <button class="big sec" id="addEx" style="height:46px">+ Übung hinzufügen</button>
+    <button class="big" id="saveSet">Speichern</button>
+    <h2>Datensicherung</h2>
+    <div class="muted">Die Daten liegen auf diesem Handy. Sichere sie ab und zu als Datei.</div>
+    <button class="big sec" id="exportBtn">Backup exportieren</button>
+    <button class="big sec" id="importBtn">Backup importieren</button>
+    <input type="file" id="importFile" accept="application/json" class="hidden">`;
+    sh.querySelectorAll('.exedit input').forEach(inp=>inp.oninput=()=>{ const e=exs[+inp.dataset.i], f=inp.dataset.f; e[f]= f==='name'?inp.value:parseFloat(inp.value)||0; });
+    sh.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ exs.splice(+b.dataset.rm,1); draw(); });
+    $('#addEx').onclick=()=>{ exs.push({id:uid(),name:'Neue Übung',target:10,inc:5}); draw(); };
+    $('#closeSheet').onclick=closeSheet;
+    $('#saveSet').onclick=()=>{ db.settings.heightCm = parseFloat($('#hIn').value)||177; db.settings.exercises = exs.filter(e=>e.name.trim()); save(); closeSheet(); renderAll(); alertToast('Gespeichert ✓'); };
+    $('#exportBtn').onclick=()=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,1)],{type:'application/json'})); a.download='gymlog-backup-'+today()+'.json'; a.click(); };
+    $('#importBtn').onclick=()=>$('#importFile').click();
+    $('#importFile').onchange=async ev=>{ try{ const d=JSON.parse(await ev.target.files[0].text()); if(!d.settings) throw 0; db=d; save(); closeSheet(); renderAll(); alertToast('Backup geladen ✓'); }catch(e){ alertToast('Datei ungültig'); } };
+  };
+  draw(); openSheet();
+}
+$('#settingsBtn').onclick = openSettings;
+
+/* ---------- Navigation ---------- */
+const titles={gym:'Gym',tread:'Laufband',hist:'Verlauf'};
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
+  ['gym','tread','hist'].forEach(v=>$('#view-'+v).classList.toggle('hidden',v!==b.dataset.view));
+  $('#title').textContent=titles[b.dataset.view];
+  try{ localStorage.setItem('gymlog.tab',b.dataset.view); }catch(e){}
+});
+function renderAll(){ renderTiles(); renderTreadWeek(); renderHistory(); }
+buildSteppers(); renderAll();
+try{ const t=localStorage.getItem('gymlog.tab'); if(t) document.querySelector(`nav button[data-view="${t}"]`)?.click(); }catch(e){}
+if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
