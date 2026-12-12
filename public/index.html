@@ -30,6 +30,8 @@ h2{font-size:15px;color:var(--muted);font-weight:600;margin:22px 0 10px;text-tra
 .tile .last{color:var(--muted);font-size:13px;margin-top:6px}
 .tile.done{border-color:var(--accent2);background:linear-gradient(180deg,#33301f,var(--card))}
 .tile .check{position:absolute;top:10px;right:10px;color:var(--accent);font-weight:800}
+.tile .w{font-size:28px;font-weight:800;line-height:1;margin-top:10px}.tile .w.up{color:var(--accent)}.tile .w small{font-size:14px;font-weight:700}
+.tile .setup{color:var(--text);font-size:13px;margin-top:6px;background:var(--card2);border-radius:8px;padding:3px 7px;align-self:flex-start}
 .badge{display:inline-block;margin-top:8px;background:transparent;border:1.5px solid var(--warn);color:var(--warn);border-radius:999px;padding:3px 9px;font-size:12px;font-weight:700;align-self:flex-start}
 nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#141517ee;backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:6px 8px calc(env(safe-area-inset-bottom) + 6px)}
 nav button{flex:1;background:none;border:0;color:var(--muted);font:inherit;font-size:13px;padding:8px 0;border-radius:12px}
@@ -163,11 +165,14 @@ function renderTiles(){
     const ref = todayE ? lastEntry(ex.id,true) : last; // for badge: based on last finished session before today
     const due = !todayE && progressDue(ex, last);
     const s = last ? last.sets.map(x=>x.r).join('/') : '';
+    // Gewicht, das du heute einstellen sollst
+    const w = todayE ? todayE.sets[0].w : last ? (due ? last.sets[0].w + ex.inc : last.sets[0].w) : null;
     return `<button class="tile ${todayE?'done':''}" data-ex="${ex.id}">
       ${todayE?'<span class="check">✓</span>':''}
       <div class="name">${esc(ex.name)}</div>
-      <div class="last">${last ? `${num(last.sets[0].w)} kg · ${s} Wdh.<br>${last.date===t?'heute':fmtDate(last.date)}` : 'noch keine Daten'}</div>
-      ${due?`<span class="badge">↑ +${num(ex.inc)} kg</span>`:''}
+      ${w!==null?`<div class="w ${due?'up':''}">${num(w,2)} <small>kg${due?' ↑':''}</small></div>`:''}
+      ${ex.setup?`<div class="setup">⚙︎ ${esc(ex.setup)}</div>`:''}
+      <div class="last">${last ? `Zuletzt: ${s} Wdh. · ${last.date===t?'heute':fmtDate(last.date)}` : 'noch keine Daten'}</div>
     </button>`;
   }).join('');
 }
@@ -188,15 +193,17 @@ function openExercise(exId){
   sh.innerHTML = `
     <div class="row"><h1 style="font-size:20px">${esc(ex.name)}</h1><button class="iconbtn" id="closeSheet">✕</button></div>
     <div class="muted">${prev?`Letztes Mal (${fmtDate(prev.date)}): ${prev.sets.map(s=>num(s.w)+'×'+s.r).join(' · ')}`:'Erste Einheit – Startwerte anpassen.'} · Ziel ${ex.target} Wdh.</div>
-    ${due?`<div class="hint">Letztes Mal hast du im 3. Satz ${prev.sets[2].r} Wdh. geschafft – Zeit für mehr Gewicht.
-      <button class="big warn" id="bumpBtn" style="height:44px;font-size:16px;margin-top:8px">+${num(ex.inc)} kg für alle Sätze</button></div>`:''}
+    ${due?`<div class="hint">Letztes Mal ${prev.sets[2].r} Wdh. im 3. Satz geschafft – heute ${num(prev.sets[0].w+ex.inc,2)} kg eingetragen.
+      <button class="big sec" id="bumpBtn" style="height:44px;font-size:16px;margin-top:8px">Doch beim alten Gewicht bleiben</button></div>`:''}
+    <div class="field"><label>Geräte-Einstellung (z. B. Sitz 4, Lehne 2)</label><input type="text" id="setupIn" value="${esc(ex.setup||'')}" placeholder="Sitzhöhe, Lehne, Polster …"></div>
     <div id="setRows"></div>
     <button class="big" id="saveSets">✓ Passt – speichern</button>
     ${todayE?'<button class="big sec" id="delToday">Heutigen Eintrag löschen</button>':''}`;
   renderSetRows();
   $('#closeSheet').onclick = closeSheet;
   $('#saveSets').onclick = saveSets;
-  if(due) $('#bumpBtn').onclick = ()=>{ edit.sets.forEach(s=>s.w=+(s.w+ex.inc).toFixed(2)); renderSetRows(); $('#bumpBtn').closest('.hint').remove(); };
+  if(due){ edit.sets.forEach(s=>s.w=+(s.w+ex.inc).toFixed(2)); renderSetRows(); }
+  if(due) $('#bumpBtn').onclick = ()=>{ edit.sets.forEach(s=>s.w=+(s.w-ex.inc).toFixed(2)); renderSetRows(); $('#bumpBtn').closest('.hint').remove(); };
   if(todayE) $('#delToday').onclick = ()=>{ db.gym = db.gym.filter(e=>e!==todayE); save(); closeSheet(); renderAll(); alertToast('Gelöscht'); };
   openSheet();
 }
@@ -228,6 +235,7 @@ function saveSets(){
   const t = today();
   db.gym = db.gym.filter(e=>!(e.exId===edit.ex.id && e.date===t));
   db.gym.push({id:uid(), date:t, ts:Date.now(), exId:edit.ex.id, sets:edit.sets.map(s=>({w:s.w,r:s.r}))});
+  edit.ex.setup = ($('#setupIn').value||'').trim();
   save(); closeSheet(); renderAll();
   alertToast(progressDue(edit.ex, {sets:edit.sets}) ? 'Gespeichert – nächstes Mal mehr Gewicht 💪' : 'Gespeichert ✓');
 }
