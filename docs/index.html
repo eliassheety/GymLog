@@ -74,6 +74,16 @@ nav button.on{color:var(--accent);background:#2a2716}
 input[type=text],input[type=number].plain{width:100%;height:44px;border-radius:10px;border:1px solid var(--line);background:#1f2023;color:var(--text);font:inherit;padding:0 10px}
 .exedit{display:grid;grid-template-columns:1fr 64px 64px 36px;gap:6px;align-items:center;margin:6px 0}
 .exedit input{height:42px}
+.seg{border:1px solid var(--line);border-radius:14px;padding:10px;margin-bottom:10px;background:var(--card2)}
+.seg .head{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:14px;margin-bottom:6px}
+.seg .cols{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.seg .cols label{display:block;color:var(--muted);font-size:11px;text-align:center;margin-bottom:3px}
+.seg .stepper{display:grid;grid-template-columns:30px 1fr 30px;gap:3px}
+.seg .stepper button{width:30px;height:44px;font-size:18px;border-radius:10px}
+.seg .stepper input{width:100%;min-width:0;height:44px;font-size:17px;border-radius:10px;padding:0}
+.profile{margin-top:14px}
+.profile svg{width:100%;display:block}
+.mini svg{width:100%;height:26px;display:block;margin-top:6px}
 .toast{white-space:nowrap;position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--accent);color:#1a1400;font-weight:800;padding:10px 16px;border-radius:999px;opacity:0;transition:opacity .2s;z-index:20;pointer-events:none}
 .toast.show{opacity:1}
 .hidden{display:none}
@@ -94,14 +104,11 @@ input[type=text],input[type=number].plain{width:100%;height:44px;border-radius:1
 
   <section id="view-tread" class="hidden">
     <div class="card">
-      <div class="field"><label>Geschwindigkeit (km/h)</label>
-        <div class="stepper" data-key="speed" data-step="0.1" data-min="0.5" data-max="20"></div></div>
-      <div class="field"><label>Steigung (%)</label>
-        <div class="stepper" data-key="incline" data-step="0.5" data-min="0" data-max="15"></div></div>
-      <div class="field"><label>Dauer (Minuten)</label>
-        <div class="stepper" data-key="minutes" data-step="5" data-min="1" data-max="300"></div></div>
+      <div id="segs"></div>
+      <button class="big sec" id="addSeg" style="height:46px;margin-top:4px">+ Abschnitt hinzufügen</button>
+      <div class="profile" id="tProfile"></div>
       <div class="stats">
-        <div class="stat"><small>Strecke</small><b id="tDist">–</b></div>
+        <div class="stat"><small>Dauer · Strecke</small><b id="tDist">–</b></div>
         <div class="stat"><small>Echte Schritte</small><b id="tSteps">–</b></div>
         <div class="stat" style="grid-column:span 2"><small>Schrittäquivalent mit Steigung</small><b id="tEq">–</b>
           <small id="tFactor"></small></div>
@@ -137,7 +144,7 @@ const DEFAULT_EX = [
 
 function load(){
   try{ const d = JSON.parse(localStorage.getItem(KEY)); if(d && d.settings) return d; }catch(e){}
-  return {settings:{heightCm:177, exercises:DEFAULT_EX, lastTread:{speed:4.5,incline:8,minutes:30}}, gym:[], tread:[]};
+  return {settings:{heightCm:177, exercises:DEFAULT_EX, lastSegs:[{speed:4.5,incline:3,minutes:3},{speed:4.5,incline:12,minutes:27}]}, gym:[], tread:[]};
 }
 let db = load();
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){ alertToast('Speichern fehlgeschlagen'); } }
@@ -268,7 +275,8 @@ $('#backdrop').onclick = closeSheet;
 $('#tiles').onclick = e=>{ const b=e.target.closest('.tile'); if(b) openExercise(b.dataset.ex); };
 
 /* ---------- Laufband ---------- */
-const tread = {...db.settings.lastTread};
+const segsOf = x => x.segs || [{speed:x.speed, incline:x.incline, minutes:x.minutes}];
+let segs = (db.settings.lastSegs || (db.settings.lastTread ? [db.settings.lastTread] : [{speed:4.5,incline:3,minutes:3},{speed:4.5,incline:12,minutes:27}])).map(x=>({...x}));
 function stepLength(){ return db.settings.heightCm*0.415/100; } // m, Gehen
 function treadCalc(speed,incline,minutes){
   const km = speed*minutes/60;
@@ -277,40 +285,64 @@ function treadCalc(speed,incline,minutes){
   const factor = 1 + 18*(incline/100);
   return {km, steps, eq: steps*factor, factor};
 }
-function buildSteppers(){
-  document.querySelectorAll('#view-tread .stepper').forEach(st=>{
-    const k=st.dataset.key, step=+st.dataset.step;
-    st.innerHTML = `<button data-d="-1">−</button><input inputmode="decimal"><button data-d="1">+</button>`;
-    const inp = st.querySelector('input');
-    const clamp = v => Math.min(+st.dataset.max, Math.max(+st.dataset.min, v));
-    const show = ()=>{ inp.value = num(tread[k], k==='minutes'?0:1); updateTread(); };
-    st.querySelectorAll('button').forEach(b=>b.onclick=()=>{ tread[k]=clamp(+(tread[k]+(+b.dataset.d)*step).toFixed(1)); show(); });
-    inp.onchange=()=>{ const v=parseFloat(inp.value.replace(',','.')); if(!isNaN(v)) tread[k]=clamp(v); show(); };
-    show();
-  });
+function calcSegs(list){
+  const t={km:0,steps:0,eq:0,minutes:0};
+  list.forEach(g=>{ const c=treadCalc(g.speed,g.incline,g.minutes); t.km+=c.km; t.steps+=c.steps; t.eq+=c.eq; t.minutes+=g.minutes; });
+  t.factor = t.steps ? t.eq/t.steps : 1; return t;
 }
+/* Steigungsprofil: Breite = Zeit, Höhe = Steigung */
+function profileSvg(list, big){
+  const total = list.reduce((a,g)=>a+g.minutes,0)||1, W=300, H=big?90:26, top=big?18:2, base=big?H-16:H;
+  const maxI = 15; let x=0, out='';
+  list.forEach((g,i)=>{
+    const w = g.minutes/total*W, h = Math.max(2,(g.incline/maxI)*(base-top));
+    out += `<rect x="${x+0.5}" y="${base-h}" width="${Math.max(1,w-1)}" height="${h}" rx="3" fill="var(--accent)" opacity="${0.45+0.55*g.incline/maxI}"/>`;
+    if(big && w>34){ out += `<text x="${x+w/2}" y="${base-h-4}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text)">${num(g.incline)} %</text>
+      <text x="${x+w/2}" y="${H-3}" text-anchor="middle" font-size="10" fill="var(--muted)">${num(g.minutes,0)} min · ${num(g.speed)} km/h</text>`; }
+    x+=w;
+  });
+  if(big) out = `<line x1="0" y1="${base}" x2="${W}" y2="${base}" stroke="var(--line)"/>`+out;
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="height:${H}px" aria-label="Steigungsprofil">${out}</svg>`;
+}
+const FIELDS=[['speed','km/h',0.1,0.5,20,1],['incline','Steigung %',0.5,0,15,1],['minutes','Minuten',1,1,300,0]];
+function renderSegs(){
+  $('#segs').innerHTML = segs.map((g,i)=>`<div class="seg"><div class="head"><span>Abschnitt ${i+1}${i===0&&segs.length>1?' · Aufwärmen':''}</span>${segs.length>1?`<button class="del" data-rmseg="${i}">✕ entfernen</button>`:''}</div>
+    <div class="cols">${FIELDS.map(([k,l,st,mn,mx,d])=>`<div><label>${l}</label><div class="stepper"><button data-i="${i}" data-k="${k}" data-d="-1">−</button><input inputmode="decimal" data-i="${i}" data-k="${k}" value="${num(g[k],d)}"><button data-i="${i}" data-k="${k}" data-d="1">+</button></div></div>`).join('')}</div></div>`).join('');
+  const F=Object.fromEntries(FIELDS.map(f=>[f[0],f]));
+  const clamp=(k,v)=>Math.min(F[k][4],Math.max(F[k][3],v));
+  const inpOf = (i,k) => $(`#segs input[data-i="${i}"][data-k="${k}"]`);
+  const show = (i,k) => { inpOf(i,k).value = num(segs[i][k], F[k][5]); updateTread(); };
+  $('#segs').querySelectorAll('.stepper button').forEach(b=>b.onclick=()=>{ const i=+b.dataset.i,k=b.dataset.k,g=segs[i]; g[k]=clamp(k,+(g[k]+(+b.dataset.d)*F[k][2]).toFixed(1)); show(i,k); });
+  $('#segs').querySelectorAll('input').forEach(inp=>inp.onchange=()=>{ const i=+inp.dataset.i,k=inp.dataset.k,v=parseFloat(inp.value.replace(',','.')); if(!isNaN(v)) segs[i][k]=clamp(k,v); show(i,k); });
+  $('#segs').querySelectorAll('[data-rmseg]').forEach(b=>b.onclick=()=>{ segs.splice(+b.dataset.rmseg,1); renderSegs(); });
+  updateTread();
+}
+$('#addSeg').onclick=()=>{ const l=segs[segs.length-1]; segs.push({speed:l.speed,incline:l.incline,minutes:10}); renderSegs(); };
+function buildSteppers(){ renderSegs(); }
 function updateTread(){
-  const c = treadCalc(tread.speed,tread.incline,tread.minutes);
-  $('#tDist').textContent = num(c.km,2)+' km';
+  const c = calcSegs(segs);
+  $('#tProfile').innerHTML = profileSvg(segs,true);
+  $('#tDist').textContent = `${num(c.minutes,0)} min · ${num(c.km,2)} km`;
   $('#tSteps').textContent = Math.round(c.steps).toLocaleString('de-AT');
   $('#tEq').textContent = Math.round(c.eq).toLocaleString('de-AT');
-  $('#tFactor').textContent = tread.incline>0 ? `× ${num(c.factor,2)} – so viele Schritte in der Ebene bräuchtest du für denselben Energieverbrauch` : 'ohne Steigung = echte Schritte';
+  $('#tFactor').textContent = c.factor>1.001 ? `× ${num(c.factor,2)} – so viele Schritte in der Ebene bräuchtest du für denselben Energieverbrauch` : 'ohne Steigung = echte Schritte';
 }
 $('#saveTread').onclick = ()=>{
-  db.tread.push({id:uid(), date:today(), ts:Date.now(), speed:tread.speed, incline:tread.incline, minutes:tread.minutes});
-  db.settings.lastTread = {...tread};
+  db.tread.push({id:uid(), date:today(), ts:Date.now(), segs:segs.map(g=>({...g}))});
+  db.settings.lastSegs = segs.map(g=>({...g}));
   save(); renderAll(); alertToast('Laufband gespeichert ✓');
 };
+const segText = list => list.map(g=>`${num(g.minutes,0)}′ ${num(g.incline)} %`).join(' → ');
 function weekStart(){ const d=new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate()-((d.getDay()+6)%7)); return d.getTime(); }
 function renderTreadWeek(){
   const ws = weekStart();
   const list = db.tread.filter(x=>x.ts>=ws).sort((a,b)=>b.ts-a.ts);
   if(!list.length){ $('#treadWeek').innerHTML='<div class="muted">Diese Woche noch keine Einheit.</div>'; return; }
   let km=0,st=0,eq=0,min=0;
-  const rows = list.map(x=>{ const c=treadCalc(x.speed,x.incline,x.minutes); km+=c.km; st+=c.steps; eq+=c.eq; min+=x.minutes;
-    return `<div class="item row"><div><b>${fmtDate(x.date)}</b> · ${x.minutes} min · ${num(x.speed)} km/h · ${num(x.incline)} %<br><span class="muted">${Math.round(c.steps).toLocaleString('de-AT')} Schritte · Äquiv. ${Math.round(c.eq).toLocaleString('de-AT')}</span></div><button class="del" data-del="${x.id}">✕</button></div>`; }).join('');
+  const rows = list.map(x=>{ const g=segsOf(x), c=calcSegs(g); km+=c.km; st+=c.steps; eq+=c.eq; min+=c.minutes;
+    return `<div class="item"><div class="row"><div><b>${fmtDate(x.date)}</b> · ${num(c.minutes,0)} min · ${num(c.km,1)} km<br><span class="muted">${segText(g)}<br>${Math.round(c.steps).toLocaleString('de-AT')} Schritte · Äquiv. ${Math.round(c.eq).toLocaleString('de-AT')}</span></div><button class="del" data-del="${x.id}">✕</button></div><div class="mini">${profileSvg(g,false)}</div></div>`; }).join('');
   $('#treadWeek').innerHTML = `<div class="stats" style="margin:0 0 8px">
-      <div class="stat"><small>Minuten · km</small><b>${min} · ${num(km)}</b></div>
+      <div class="stat"><small>Minuten · km</small><b>${num(min,0)} · ${num(km)}</b></div>
       <div class="stat"><small>Schritte / Äquiv.</small><b>${Math.round(st/1000)}k / ${Math.round(eq/1000)}k</b></div></div>
     <div class="list">${rows}</div>`;
   $('#treadWeek').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{ if(confirmDel()){ db.tread=db.tread.filter(x=>x.id!==b.dataset.del); save(); renderAll(); } });
@@ -330,7 +362,7 @@ function renderHistory(){
     const d=days[k];
     return `<div class="card day"><b>${fmtDate(k)}</b>
       <div class="list">${d.gym.map(e=>`<div class="item row"><span>${esc(exName(e.exId))}</span><span class="muted">${e.sets.map(s=>num(s.w)+'×'+s.r).join(' · ')}</span></div>`).join('')}
-      ${d.tread.map(x=>{const c=treadCalc(x.speed,x.incline,x.minutes);return `<div class="item row"><span>🚶 Laufband ${x.minutes} min</span><span class="muted">${num(x.speed)} km/h · ${num(x.incline)} % · ≈${Math.round(c.eq).toLocaleString('de-AT')}</span></div>`}).join('')}</div></div>`;
+      ${d.tread.map(x=>{const g=segsOf(x),c=calcSegs(g);return `<div class="item"><div class="row"><span>🚶 Laufband ${num(c.minutes,0)} min</span><span class="muted">${segText(g)} · ≈${Math.round(c.eq).toLocaleString('de-AT')}</span></div><div class="mini">${profileSvg(g,false)}</div></div>`}).join('')}</div></div>`;
   }).join('');
 }
 
