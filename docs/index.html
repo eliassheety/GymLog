@@ -112,11 +112,24 @@ input[type=text],input[type=number].plain{width:100%;height:44px;border-radius:1
         <div class="stat"><small>Echte Schritte</small><b id="tSteps">–</b></div>
         <div class="stat" style="grid-column:span 2"><small>Schrittäquivalent mit Steigung</small><b id="tEq">–</b>
           <small id="tFactor"></small></div>
+        <div class="stat" style="grid-column:span 2"><small>Energieverbrauch (geschätzt)</small><b id="tKcal">–</b><small id="tKcalNote"></small></div>
       </div>
       <button class="big" id="saveTread">Einheit speichern</button>
     </div>
     <h2>Diese Woche</h2>
     <div class="card" id="treadWeek"></div>
+  </section>
+
+  <section id="view-weight" class="hidden">
+    <div class="card">
+      <div class="field"><label>Körpergewicht heute (kg)</label>
+        <div class="stepper" id="wStep"><button data-d="-1">−</button><input inputmode="decimal" id="wIn" style="width:110px"><button data-d="1">+</button></div></div>
+      <button class="big" id="saveWeight">Gewicht speichern</button>
+    </div>
+    <div class="stats" id="wStats"></div>
+    <div class="card" style="margin-top:10px"><div id="wChart"></div></div>
+    <h2>Einträge</h2>
+    <div class="card list" id="wList"></div>
   </section>
 
   <section id="view-hist" class="hidden">
@@ -127,6 +140,7 @@ input[type=text],input[type=number].plain{width:100%;height:44px;border-radius:1
 <nav>
   <button data-view="gym" class="on"><span>🏋️</span>Gym</button>
   <button data-view="tread"><span>🚶</span>Laufband</button>
+  <button data-view="weight"><span>⚖️</span>Gewicht</button>
   <button data-view="hist"><span>📈</span>Verlauf</button>
 </nav>
 
@@ -147,6 +161,7 @@ function load(){
   return {settings:{heightCm:177, exercises:DEFAULT_EX, lastSegs:[{speed:4.5,incline:3,minutes:3},{speed:4.5,incline:12,minutes:27}]}, gym:[], tread:[]};
 }
 let db = load();
+db.weight = db.weight || [];
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){ alertToast('Speichern fehlgeschlagen'); } }
 
 const $ = s => document.querySelector(s);
@@ -285,6 +300,11 @@ function treadCalc(speed,incline,minutes){
   const factor = 1 + 18*(incline/100);
   return {km, steps, eq: steps*factor, factor};
 }
+/* ACSM-Gehformel, brutto: VO2 = 3,5 + 0,1·v + 1,8·v·Steigung (ml/kg/min), 1 l O2 ≈ 5 kcal */
+function latestWeight(){ const w=[...db.weight].sort((a,b)=>b.date.localeCompare(a.date))[0]; return w?w.kg:null; }
+function kcalSegs(list, kg){
+  return list.reduce((t,g)=>{ const v=g.speed*1000/60, G=g.incline/100; const vo2=3.5+0.1*v+1.8*v*G; return t + vo2*kg/1000*5*g.minutes; },0);
+}
 function calcSegs(list){
   const t={km:0,steps:0,eq:0,minutes:0};
   list.forEach(g=>{ const c=treadCalc(g.speed,g.incline,g.minutes); t.km+=c.km; t.steps+=c.steps; t.eq+=c.eq; t.minutes+=g.minutes; });
@@ -325,6 +345,9 @@ function updateTread(){
   $('#tDist').textContent = `${num(c.minutes,0)} min · ${num(c.km,2)} km`;
   $('#tSteps').textContent = Math.round(c.steps).toLocaleString('de-AT');
   $('#tEq').textContent = Math.round(c.eq).toLocaleString('de-AT');
+  const kg=latestWeight();
+  if(kg){ $('#tKcal').textContent='≈ '+Math.round(kcalSegs(segs,kg)).toLocaleString('de-AT')+' kcal'; $('#tKcalNote').textContent=`bei ${num(kg)} kg Körpergewicht – Gesamtverbrauch inkl. Grundumsatz`; }
+  else { $('#tKcal').textContent='–'; $('#tKcalNote').textContent='Trag unter „Gewicht“ dein Körpergewicht ein, dann wird das berechnet.'; }
   $('#tFactor').textContent = c.factor>1.001 ? `× ${num(c.factor,2)} – so viele Schritte in der Ebene bräuchtest du für denselben Energieverbrauch` : 'ohne Steigung = echte Schritte';
 }
 $('#saveTread').onclick = ()=>{
@@ -350,17 +373,55 @@ function renderTreadWeek(){
 let delArm=0;
 function confirmDel(){ const n=Date.now(); if(n-delArm<2500){ delArm=0; return true; } delArm=n; alertToast('Zum Löschen nochmal tippen'); return false; }
 
+/* ---------- Gewicht ---------- */
+let wVal = latestWeight() || 145;
+function showW(){ $('#wIn').value = num(wVal,1); }
+$('#wStep').querySelectorAll('button').forEach(b=>b.onclick=()=>{ wVal=Math.max(30,+(wVal+(+b.dataset.d)*0.1).toFixed(1)); showW(); });
+$('#wIn').onchange=()=>{ const v=parseFloat($('#wIn').value.replace(',','.')); if(!isNaN(v)&&v>30&&v<400) wVal=+v.toFixed(1); showW(); };
+$('#saveWeight').onclick=()=>{ const t=today(); db.weight=db.weight.filter(w=>w.date!==t); db.weight.push({date:t,ts:Date.now(),kg:wVal}); save(); renderAll(); alertToast('Gewicht gespeichert ✓'); };
+function renderWeight(){
+  showW();
+  const list=[...db.weight].sort((a,b)=>a.date.localeCompare(b.date));
+  if(!list.length){ $('#wStats').innerHTML=''; $('#wChart').innerHTML='<div class="muted">Noch keine Einträge – das Diagramm erscheint ab zwei Messungen.</div>'; $('#wList').innerHTML='<div class="muted">Noch keine Einträge.</div>'; return; }
+  const last=list[list.length-1], first=list[0];
+  const dayMs=864e5, lastT=new Date(last.date+'T12:00').getTime();
+  const ref7=[...list].reverse().find(w=>lastT-new Date(w.date+'T12:00').getTime()>=7*dayMs);
+  const diff=(a,b)=>{ const d=a-b; return (d>0?'+':d<0?'−':'±')+num(Math.abs(d))+' kg'; };
+  $('#wStats').innerHTML=`<div class="stat"><small>Aktuell</small><b>${num(last.kg)} kg</b><small>${fmtDate(last.date)}</small></div>
+    <div class="stat"><small>${ref7?'vs. vor einer Woche':'seit Start'}</small><b>${diff(last.kg,(ref7||first).kg)}</b><small>gesamt ${diff(last.kg,first.kg)}</small></div>`;
+  // Liniendiagramm der letzten 90 Tage
+  const pts=list.filter(w=>lastT-new Date(w.date+'T12:00').getTime()<=90*dayMs);
+  if(pts.length<2){ $('#wChart').innerHTML='<div class="muted">Das Diagramm erscheint ab zwei Messungen.</div>'; }
+  else{
+    const W=320,H=150,pl=34,pr=8,pt=10,pb=20;
+    const ts=pts.map(w=>new Date(w.date+'T12:00').getTime()), t0=ts[0], t1=ts[ts.length-1]||t0+1;
+    let lo=Math.min(...pts.map(w=>w.kg)), hi=Math.max(...pts.map(w=>w.kg)); if(hi-lo<2){ lo-=1; hi+=1; }
+    const X=t=>pl+(t-t0)/Math.max(1,t1-t0)*(W-pl-pr), Y=v=>pt+(hi-v)/(hi-lo)*(H-pt-pb);
+    const path=pts.map((w,i)=>(i?'L':'M')+X(ts[i]).toFixed(1)+','+Y(w.kg).toFixed(1)).join('');
+    const grid=[hi,(hi+lo)/2,lo].map(v=>`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${pl-4}" y="${Y(v)+4}" text-anchor="end" font-size="10" fill="var(--muted)">${num(v,0)}</text>`).join('');
+    $('#wChart').innerHTML=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block" aria-label="Gewichtsverlauf">${grid}
+      <path d="${path}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+      ${pts.map((w,i)=>`<circle cx="${X(ts[i])}" cy="${Y(w.kg)}" r="${i===pts.length-1?4:2.5}" fill="var(--accent)"/>`).join('')}
+      <text x="${pl}" y="${H-4}" font-size="10" fill="var(--muted)">${fmtDate(pts[0].date)}</text>
+      <text x="${W-pr}" y="${H-4}" text-anchor="end" font-size="10" fill="var(--muted)">${fmtDate(last.date)}</text></svg>`;
+  }
+  $('#wList').innerHTML=[...list].reverse().slice(0,30).map((w,i,a)=>{ const prev=a[i+1];
+    return `<div class="item row"><span><b>${num(w.kg)} kg</b> <span class="muted">${fmtDate(w.date)}${prev?' · '+diff(w.kg,prev.kg):''}</span></span><button class="del" data-wdel="${w.date}">✕</button></div>`; }).join('');
+  $('#wList').querySelectorAll('[data-wdel]').forEach(b=>b.onclick=()=>{ if(confirmDel()){ db.weight=db.weight.filter(w=>w.date!==b.dataset.wdel); save(); renderAll(); } });
+}
+
 /* ---------- Verlauf ---------- */
 function renderHistory(){
   const days = {};
   db.gym.forEach(e=>(days[e.date]=days[e.date]||{gym:[],tread:[]}).gym.push(e));
   db.tread.forEach(e=>(days[e.date]=days[e.date]||{gym:[],tread:[]}).tread.push(e));
+  db.weight.forEach(w=>(days[w.date]=days[w.date]||{gym:[],tread:[]}).kg=w.kg);
   const keys = Object.keys(days).sort().reverse();
   if(!keys.length){ $('#history').innerHTML='<div class="card muted">Noch keine Einträge.</div>'; return; }
   const exName = id => (db.settings.exercises.find(x=>x.id===id)||{name:'(gelöschte Übung)'}).name;
   $('#history').innerHTML = keys.slice(0,60).map(k=>{
     const d=days[k];
-    return `<div class="card day"><b>${fmtDate(k)}</b>
+    return `<div class="card day"><div class="row"><b>${fmtDate(k)}</b>${d.kg?`<span class="muted">⚖️ ${num(d.kg)} kg</span>`:''}</div>
       <div class="list">${d.gym.map(e=>`<div class="item row"><span>${esc(exName(e.exId))}</span><span class="muted">${e.sets.map(s=>num(s.w)+'×'+s.r).join(' · ')}</span></div>`).join('')}
       ${d.tread.map(x=>{const g=segsOf(x),c=calcSegs(g);return `<div class="item"><div class="row"><span>🚶 Laufband ${num(c.minutes,0)} min</span><span class="muted">${segText(g)} · ≈${Math.round(c.eq).toLocaleString('de-AT')}</span></div><div class="mini">${profileSvg(g,false)}</div></div>`}).join('')}</div></div>`;
   }).join('');
@@ -397,14 +458,14 @@ function openSettings(){
 $('#settingsBtn').onclick = openSettings;
 
 /* ---------- Navigation ---------- */
-const titles={gym:'Gym',tread:'Laufband',hist:'Verlauf'};
+const titles={gym:'Gym',tread:'Laufband',weight:'Gewicht',hist:'Verlauf'};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
-  ['gym','tread','hist'].forEach(v=>$('#view-'+v).classList.toggle('hidden',v!==b.dataset.view));
+  ['gym','tread','weight','hist'].forEach(v=>$('#view-'+v).classList.toggle('hidden',v!==b.dataset.view));
   $('#title').textContent=titles[b.dataset.view];
   try{ localStorage.setItem('gymlog.tab',b.dataset.view); }catch(e){}
 });
-function renderAll(){ renderTiles(); renderTreadWeek(); renderHistory(); }
+function renderAll(){ renderTiles(); renderTreadWeek(); renderWeight(); updateTread(); renderHistory(); }
 buildSteppers(); renderAll();
 try{ const t=localStorage.getItem('gymlog.tab'); if(t) document.querySelector(`nav button[data-view="${t}"]`)?.click(); }catch(e){}
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
