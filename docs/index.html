@@ -26,6 +26,7 @@ h2{font-size:15px;color:var(--muted);font-weight:600;margin:22px 0 10px;text-tra
 .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
 .tile{min-width:0;position:relative;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 12px;min-height:104px;text-align:left;color:var(--text);font:inherit;display:flex;flex-direction:column;justify-content:space-between}
 .tile:active{transform:scale(.98)}
+.tile{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .chip{flex:none;background:var(--card);border:1px solid var(--line);color:var(--text);font:inherit;font-size:14px;font-weight:700;border-radius:999px;padding:8px 14px}
 .chip.on{background:var(--accent);color:#1a1400;border-color:var(--accent)}
 #tiles.arrange .tile{touch-action:none;user-select:none;-webkit-user-select:none;border-style:dashed;border-color:var(--accent2);animation:wig .35s ease-in-out infinite alternate}
@@ -220,7 +221,7 @@ function tileOrder(){ return arranging ? db.settings.exercises : sessionOrder();
 function renderTiles(){
   const t = today();
   const done = db.settings.exercises.filter(ex=>db.gym.some(e=>e.exId===ex.id && e.date===t)).length;
-  $('#gymToday').textContent = arranging ? 'Kachel festhalten und verschieben' : done ? `Heute: ${done} von ${db.settings.exercises.length} erledigt` : 'Tippe auf eine Übung, um sie einzutragen.';
+  $('#gymToday').textContent = arranging ? 'Kachel ziehen zum Verschieben' : done ? `Heute: ${done} von ${db.settings.exercises.length} erledigt` : 'Tippe auf eine Übung, um sie einzutragen.';
   $('#arrangeBtn').textContent = arranging ? '✓ Fertig' : '✥ Anordnen';
   $('#arrangeBtn').classList.toggle('on', arranging);
   $('#tiles').classList.toggle('arrange', arranging);
@@ -250,12 +251,29 @@ function renderTiles(){
 /* Ziehen zum Umordnen (Finger oder Maus) */
 let dragId=null, dragStart=null;
 $('#arrangeBtn').onclick=()=>{ arranging=!arranging; renderTiles(); };
+function startDrag(el,e){
+  dragId=el.dataset.ex; const r0=el.getBoundingClientRect(); dragStart={ox:e.clientX-r0.left,oy:e.clientY-r0.top};
+  try{ $('#tiles').setPointerCapture(e.pointerId); }catch(_){}
+  el.classList.add('drag');
+}
+/* Lange drücken (½ s) → Wackel-Modus, Kachel hängt direkt am Finger */
+let lp=null, suppressClick=false;
 $('#tiles').addEventListener('pointerdown',e=>{
-  if(!arranging) return; const el=e.target.closest('.tile'); if(!el) return;
-  e.preventDefault(); dragId=el.dataset.ex; const r0=el.getBoundingClientRect(); dragStart={ox:e.clientX-r0.left,oy:e.clientY-r0.top};
-  $('#tiles').setPointerCapture(e.pointerId); el.classList.add('drag');
+  const el=e.target.closest('.tile'); if(!el) return;
+  suppressClick=false;
+  if(arranging){ e.preventDefault(); startDrag(el,e); return; }
+  const id=el.dataset.ex, x=e.clientX, y=e.clientY;
+  lp={x,y,timer:setTimeout(()=>{
+    lp=null; suppressClick=true; arranging=true; renderTiles();
+    try{ navigator.vibrate && navigator.vibrate(30); }catch(_){}
+    startDrag($(`#tiles .tile[data-ex="${id}"]`), {clientX:x,clientY:y,pointerId:e.pointerId});
+  },500)};
 });
-$('#tiles').addEventListener('pointermove',e=>{
+function cancelLp(){ if(lp){ clearTimeout(lp.timer); lp=null; } }
+$('#tiles').addEventListener('pointermove',e=>{ if(lp && Math.hypot(e.clientX-lp.x,e.clientY-lp.y)>10) cancelLp(); });
+['pointerup','pointercancel','pointerleave'].forEach(t=>$('#tiles').addEventListener(t,cancelLp));
+$('#tiles').addEventListener('contextmenu',e=>e.preventDefault());
+function dragMove(e){
   if(!dragId) return;
   const dEl=$(`#tiles .tile[data-ex="${dragId}"]`);
   dEl.style.pointerEvents='none';
@@ -270,10 +288,19 @@ $('#tiles').addEventListener('pointermove',e=>{
   const cur=$(`#tiles .tile[data-ex="${dragId}"]`);
   cur.style.transform=''; const r=cur.getBoundingClientRect();   // natürliche Position im Raster
   cur.style.transform=`translate(${e.clientX-dragStart.ox-r.left}px,${e.clientY-dragStart.oy-r.top}px) scale(1.05)`;
-});
+}
+$('#tiles').addEventListener('pointermove',e=>{ if(e.pointerType!=='touch') dragMove(e); });
 function endDrag(){ if(!dragId) return; dragId=null; save(); renderTiles(); }
-$('#tiles').addEventListener('pointerup',endDrag);
-$('#tiles').addEventListener('pointercancel',endDrag);
+$('#tiles').addEventListener('pointerup',e=>{ if(e.pointerType!=='touch') endDrag(); });
+$('#tiles').addEventListener('pointercancel',e=>{ if(e.pointerType!=='touch') endDrag(); });
+// Touch: eigene Events, damit der Browser nicht mitten im Ziehen zu scrollen beginnt
+// Touch-Events landen immer beim ursprünglich berührten Element (auch wenn es neu gezeichnet wurde) → Listener direkt dort
+$('#tiles').addEventListener('touchstart',e=>{
+  const tgt=e.target;
+  const mv=ev=>{ if(dragId){ ev.preventDefault(); const t=ev.touches[0]; dragMove({clientX:t.clientX,clientY:t.clientY}); } };
+  const end=()=>{ tgt.removeEventListener('touchmove',mv); tgt.removeEventListener('touchend',end); tgt.removeEventListener('touchcancel',end); cancelLp(); if(dragId) endDrag(); };
+  tgt.addEventListener('touchmove',mv,{passive:false}); tgt.addEventListener('touchend',end); tgt.addEventListener('touchcancel',end);
+},{passive:true});
 function esc(s){ return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
 let edit = null;
@@ -341,7 +368,7 @@ function saveSets(){
 function openSheet(){ $('#sheet').classList.add('open'); $('#backdrop').classList.add('open'); }
 function closeSheet(){ $('#sheet').classList.remove('open'); $('#backdrop').classList.remove('open'); }
 $('#backdrop').onclick = closeSheet;
-$('#tiles').onclick = e=>{ if(arranging) return; const b=e.target.closest('.tile'); if(b) openExercise(b.dataset.ex); };
+$('#tiles').onclick = e=>{ if(suppressClick){ suppressClick=false; return; } if(arranging) return; const b=e.target.closest('.tile'); if(b) openExercise(b.dataset.ex); };
 
 /* ---------- Laufband ---------- */
 const segsOf = x => x.segs || [{speed:x.speed, incline:x.incline, minutes:x.minutes}];
