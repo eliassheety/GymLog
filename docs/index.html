@@ -19,7 +19,14 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 body{padding:calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 90px)}
-header{display:flex;align-items:center;justify-content:space-between;margin:4px 0 14px}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 0 14px}
+.hright{display:flex;align-items:center;gap:8px}
+.timerbtn{height:44px;min-width:104px;border:0;border-radius:12px;background:var(--accent);color:#1a1400;font:inherit;font-size:20px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 14px;font-variant-numeric:tabular-nums;position:relative;overflow:hidden}
+.timerbtn .tico{font-size:18px}
+.timerbtn.run{background:#2f2c1c;color:var(--accent);box-shadow:inset 0 0 0 2px var(--accent)}
+.timerbtn.run::after{content:"";position:absolute;left:0;bottom:0;height:4px;width:var(--p,0%);background:var(--accent)}
+.timerbtn.ring{animation:ring .5s ease-in-out infinite alternate}
+@keyframes ring{from{background:var(--accent);transform:scale(1)}to{background:#fff1a6;transform:scale(1.06)}}
 h1{font-size:22px;margin:0}
 h2{font-size:15px;color:var(--muted);font-weight:600;margin:22px 0 10px;text-transform:uppercase;letter-spacing:.04em}
 .iconbtn{background:var(--card);border:1px solid var(--line);color:var(--text);border-radius:12px;width:44px;height:44px;font-size:20px}
@@ -102,7 +109,10 @@ input[type=text],input[type=number].plain{width:100%;height:44px;border-radius:1
 
 <header>
   <h1 id="title">Gym</h1>
-  <button class="iconbtn" id="settingsBtn" aria-label="Einstellungen">⚙︎</button>
+  <div class="hright">
+    <button class="timerbtn" id="timerBtn" aria-label="3-Minuten-Timer starten"><span class="tico">⏱</span><span id="timerTxt">03:00</span></button>
+    <button class="iconbtn" id="settingsBtn" aria-label="Einstellungen">⚙︎</button>
+  </div>
 </header>
 
 <main>
@@ -538,12 +548,36 @@ function openSettings(){
 }
 $('#settingsBtn').onclick = openSettings;
 
+/* ---------- 3-Minuten-Timer ---------- */
+const TIMER_SEC=180; let tEnd=0, tTick=null, tRingT=null, actx=null;
+const fmtT=sec=>String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');
+function timerReset(){ clearInterval(tTick); clearTimeout(tRingT); tEnd=0; const b=$('#timerBtn'); b.classList.remove('run','ring'); b.style.removeProperty('--p'); $('#timerTxt').textContent=fmtT(TIMER_SEC); b.setAttribute('aria-label','3-Minuten-Timer starten'); }
+function beep(){ try{ actx=actx||new (window.AudioContext||window.webkitAudioContext)(); [0,0.35,0.7].forEach(d=>{ const o=actx.createOscillator(), g=actx.createGain(); o.frequency.value=880; o.connect(g); g.connect(actx.destination);
+  const t=actx.currentTime+d; g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.5,t+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+0.25); o.start(t); o.stop(t+0.3); }); }catch(e){} }
+function timerTick(){
+  const left=Math.max(0,Math.ceil((tEnd-Date.now())/1000));
+  $('#timerTxt').textContent=fmtT(left);
+  $('#timerBtn').style.setProperty('--p',(100*(TIMER_SEC-left)/TIMER_SEC)+'%');
+  if(left<=0){ clearInterval(tTick); tEnd=0; const b=$('#timerBtn'); b.classList.remove('run'); b.classList.add('ring'); $('#timerTxt').textContent='Los!';
+    beep(); try{ navigator.vibrate && navigator.vibrate([300,150,300,150,300]); }catch(e){}
+    tRingT=setTimeout(timerReset,6000); }
+}
+$('#timerBtn').onclick=()=>{
+  if(tEnd || $('#timerBtn').classList.contains('ring')){ timerReset(); return; }   // läuft → antippen stoppt
+  try{ actx=actx||new (window.AudioContext||window.webkitAudioContext)(); actx.resume(); }catch(e){}  // Ton freischalten (iOS)
+  tEnd=Date.now()+TIMER_SEC*1000; $('#timerBtn').classList.add('run'); $('#timerBtn').setAttribute('aria-label','Timer stoppen');
+  timerTick(); tTick=setInterval(timerTick,250);
+};
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden && tEnd) timerTick(); });
+timerReset();
+
 /* ---------- Navigation ---------- */
 const titles={gym:'Gym',tread:'Laufband',weight:'Gewicht',hist:'Verlauf'};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
   ['gym','tread','weight','hist'].forEach(v=>$('#view-'+v).classList.toggle('hidden',v!==b.dataset.view));
   $('#title').textContent=titles[b.dataset.view];
+  $('#timerBtn').classList.toggle('hidden', b.dataset.view!=='gym');
   try{ localStorage.setItem('gymlog.tab',b.dataset.view); }catch(e){}
 });
 function renderAll(){ renderTiles(); renderTreadWeek(); renderWeight(); updateTread(); renderHistory(); }
