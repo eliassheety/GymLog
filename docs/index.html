@@ -100,6 +100,22 @@ input[type=text],input[type=number].plain{width:100%;height:44px;border-radius:1
 .profile{margin-top:14px}
 .profile svg{width:100%;display:block}
 .mini svg{width:100%;height:26px;display:block;margin-top:6px}
+/* ---------- Trends ---------- */
+.chips{display:flex;gap:8px;margin-bottom:12px}
+.tr-ex{display:grid;grid-template-columns:30px minmax(0,1fr) 92px;align-items:center;gap:10px;padding:12px 0;border:0;border-bottom:1px solid var(--line);width:100%;background:none;color:var(--text);font:inherit;text-align:left}
+.tr-ex:last-child{border-bottom:0}
+.tr-ex .nm{font-weight:700;font-size:15px;line-height:1.2;overflow-wrap:break-word}
+.tr-ex .sub{font-size:13px;color:var(--muted);margin-top:2px}
+.tr-ex .sub b{color:var(--text)}
+.tr-ex svg.sp{width:92px;height:34px;display:block}
+.delta{font-weight:800}.delta.up{color:var(--accent)}
+.tip{position:absolute;pointer-events:none;background:#0f1011;border:1px solid var(--line);border-radius:8px;padding:5px 8px;font-size:12px;white-space:nowrap;transform:translate(-50%,-115%);display:none;z-index:3;color:var(--muted)}
+.tip b{font-size:14px;color:var(--text)}
+.chartbox{position:relative}
+.chartbox svg{width:100%;display:block;touch-action:pan-y}
+details.log summary{list-style:none;cursor:pointer;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em;font-size:15px;margin:26px 0 4px;padding:8px 0}
+details.log summary::-webkit-details-marker{display:none}
+details.log summary::after{content:" ▸"}details.log[open] summary::after{content:" ▾"}
 .toast{max-width:calc(100vw - 32px);text-align:center;position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--accent);color:#1a1400;font-weight:800;padding:10px 16px;border-radius:999px;opacity:0;transition:opacity .2s;z-index:20;pointer-events:none}
 .toast.show{opacity:1}
 .hidden{display:none}
@@ -152,7 +168,9 @@ input[type=text],input[type=number].plain{width:100%;height:44px;border-radius:1
   </section>
 
   <section id="view-hist" class="hidden">
-    <div id="history"></div>
+    <div class="chips" id="trRange"></div>
+    <div id="trends"></div>
+    <details class="log" id="logBox"><summary>Tagebuch · alle Einträge</summary><div id="history"></div></details>
   </section>
 </main>
 
@@ -501,15 +519,177 @@ function renderWeight(){
   $('#wList').querySelectorAll('[data-wdel]').forEach(b=>b.onclick=()=>{ if(confirmDel()){ db.weight=db.weight.filter(w=>w.date!==b.dataset.wdel); save(); renderAll(); } });
 }
 
-/* ---------- Verlauf ---------- */
+/* ---------- Verlauf: Trends ---------- */
+const DAY=864e5, tOf = iso => new Date(iso+'T12:00').getTime();
+const RANGES=[['4w','4 Wochen',28],['3m','3 Monate',91],['all','Alles',0]];
+let trRange = (()=>{ try{ return localStorage.getItem('gymlog.range')||'3m'; }catch(e){ return '3m'; } })();
+function rangeStart(){ const r=RANGES.find(x=>x[0]===trRange)||RANGES[1]; return r[2] ? Date.now()-r[2]*DAY : 0; }
+const exName = id => (db.settings.exercises.find(x=>x.id===id)||{name:'(gelöschte Übung)'}).name;
+const workW = e => Math.max(...e.sets.map(s=>s.w));                 // Arbeitsgewicht = schwerster Satz
+const volume = e => e.sets.reduce((t,s)=>t+s.w*s.r,0);
+const mondayOf = t => { const d=new Date(t); d.setHours(0,0,0,0); d.setDate(d.getDate()-((d.getDay()+6)%7)); return d.getTime(); };
+const fmtShort = t => new Date(t).toLocaleDateString('de-AT',{day:'2-digit',month:'2-digit'});
+const kg = v => num(v,2).replace(/,0+$/,'')+' kg';
+
+/* Sparkline (ohne Achsen) */
+function sparkSvg(vals){
+  const W=92,H=34,p=4; if(vals.length<2) return `<svg class="sp" viewBox="0 0 ${W} ${H}"><circle cx="${W-p}" cy="${H/2}" r="3" fill="var(--accent)"/></svg>`;
+  let lo=Math.min(...vals), hi=Math.max(...vals); if(hi===lo){ lo-=1; hi+=1; }
+  const X=i=>p+i/(vals.length-1)*(W-2*p), Y=v=>p+(hi-v)/(hi-lo)*(H-2*p);
+  const d=vals.map((v,i)=>(i?'L':'M')+X(i).toFixed(1)+','+Y(v).toFixed(1)).join('');
+  return `<svg class="sp" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(vals.length-1)}" cy="${Y(vals[vals.length-1])}" r="3.5" fill="var(--accent)"/></svg>`;
+}
+
+/* Linien- (Stufen-)Diagramm mit Achse und Antipp-Tooltip. pts: [{t,v,label}] */
+function lineChart(id, pts, fmt){
+  const W=320,H=170,pl=38,pr=10,pt=12,pb=22;
+  const t0=pts[0].t, t1=Math.max(pts[pts.length-1].t, t0+DAY);
+  let lo=Math.min(...pts.map(p=>p.v)), hi=Math.max(...pts.map(p=>p.v)); const st=hi-lo>40?10:hi-lo>8?5:1; lo=Math.max(0,Math.floor((lo-st/2)/st)*st); hi=Math.ceil((hi+st/2)/st)*st; if((hi-lo)/st%2) hi+=st;
+  const X=t=>pl+(t-t0)/(t1-t0)*(W-pl-pr), Y=v=>pt+(hi-v)/(hi-lo)*(H-pt-pb);
+  const d=pts.map((p,i)=>(i?'L':'M')+X(p.t).toFixed(1)+','+Y(p.v).toFixed(1)).join('');
+  const area=d+`L${X(pts[pts.length-1].t).toFixed(1)},${H-pb}L${X(t0).toFixed(1)},${H-pb}Z`;
+  const grid=[hi,(hi+lo)/2,lo].map(v=>`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-dasharray="${v===lo?'':'2 4'}"/><text x="${pl-5}" y="${Y(v)+4}" text-anchor="end" font-size="10" fill="var(--muted)">${num(v,0)}</text>`).join('');
+  const svg=`<svg viewBox="0 0 ${W} ${H}" data-chart>${grid}
+    <path d="${area}" fill="var(--accent)" opacity=".10"/>
+    <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    ${pts.map((p,i)=>`<circle cx="${X(p.t)}" cy="${Y(p.v)}" r="${i===pts.length-1?5:3.5}" fill="var(--accent)" stroke="var(--card)" stroke-width="2"/>`).join('')}
+    <line class="xh" y1="${pt}" y2="${H-pb}" stroke="var(--muted)" stroke-dasharray="3 3" style="display:none"/>
+    <text x="${pl}" y="${H-5}" font-size="10" fill="var(--muted)">${fmtShort(pts[0].t)}</text>
+    <text x="${W-pr}" y="${H-5}" text-anchor="end" font-size="10" fill="var(--muted)">${fmtShort(pts[pts.length-1].t)}</text></svg>`;
+  return {html:`<div class="chartbox" id="${id}">${svg}<div class="tip"></div></div>`,
+    bind(){ bindTip(id, pts.map(p=>({x:X(p.t)/W, y:Y(p.v)/H, html:`<b>${fmt(p.v)}</b><br>${p.label}`}))); }};
+}
+
+/* Wochen-Balken. weeks: [{t,v,label}] */
+function barChart(id, weeks, fmt, maxV){
+  const W=320,H=130,pl=6,pr=6,pt=16,pb=20, n=weeks.length, slot=(W-pl-pr)/n, bw=Math.min(22,slot-2);
+  const hi=maxV || Math.max(1,...weeks.map(w=>w.v));
+  const Y=v=>pt+(hi-v)/hi*(H-pt-pb);
+  const avg=weeks.reduce((a,w)=>a+w.v,0)/n;
+  const bars=weeks.map((w,i)=>{ const x=pl+i*slot+(slot-bw)/2, y=Y(w.v), h=H-pb-y, cur=i===n-1;
+    return w.v>0 ? `<path d="M${x},${H-pb}V${y+Math.min(4,h)}q0,-4 4,-4h${bw-8}q4,0 4,4V${H-pb}Z" fill="var(--accent)" opacity="${cur?1:.55}"/>` : `<rect x="${x}" y="${H-pb-2}" width="${bw}" height="2" rx="1" fill="var(--line)"/>`; }).join('');
+  const labels=weeks.map((w,i)=> (i===0||i===n-1||(n>8&&i===Math.floor(n/2))) ? `<text x="${pl+i*slot+slot/2}" y="${H-5}" text-anchor="${i===0?'start':i===n-1?'end':'middle'}" font-size="10" fill="var(--muted)">${i===n-1?'diese Wo.':fmtShort(w.t)}</text>`:'').join('');
+  const svg=`<svg viewBox="0 0 ${W} ${H}" data-chart>
+    <line x1="${pl}" x2="${W-pr}" y1="${H-pb}" y2="${H-pb}" stroke="var(--line)"/>
+    ${avg>0?`<line x1="${pl}" x2="${W-pr}" y1="${Y(avg)}" y2="${Y(avg)}" stroke="var(--muted)" stroke-dasharray="3 4"/>`:''}
+    ${bars}<line class="xh" style="display:none"/>${labels}</svg>`;
+  return {html:`<div class="chartbox" id="${id}">${svg}<div class="tip"></div></div>`,
+    bind(){ bindTip(id, weeks.map((w,i)=>({x:(pl+i*slot+slot/2)/W, y:Y(w.v)/H, html:`<b>${fmt(w.v)}</b><br>${w.label}`}))); }};
+}
+
+/* Antippen/Ziehen → nächster Punkt mit Tooltip */
+function bindTip(id, marks){
+  const box=document.getElementById(id); if(!box) return;
+  const svg=box.querySelector('svg'), tip=box.querySelector('.tip'), xh=svg.querySelector('.xh');
+  const vb=svg.viewBox.baseVal;
+  const show=e=>{
+    const r=svg.getBoundingClientRect(), fx=(e.clientX-r.left)/r.width;
+    let best=0; marks.forEach((m,i)=>{ if(Math.abs(m.x-fx)<Math.abs(marks[best].x-fx)) best=i; });
+    const m=marks[best]; tip.innerHTML=m.html; tip.style.display='block';
+    tip.style.left=Math.min(Math.max(m.x*r.width,50),r.width-50)+'px'; tip.style.top=Math.max(44,m.y*r.height)+'px';
+    if(xh.hasAttribute('y1')){ xh.setAttribute('x1',m.x*vb.width); xh.setAttribute('x2',m.x*vb.width); xh.style.display=''; }
+  };
+  const hide=()=>{ tip.style.display='none'; xh.style.display='none'; };
+  svg.addEventListener('pointerdown',show); svg.addEventListener('pointermove',e=>{ if(e.pressure>0||e.pointerType==='mouse') show(e); });
+  svg.addEventListener('pointerleave',hide); svg.addEventListener('pointerup',()=>setTimeout(hide,1800));
+}
+
+/* Letzte n Wochen als Liste (älteste zuerst) */
+function weekBuckets(n){ const cur=mondayOf(Date.now()); return Array.from({length:n},(_,i)=>cur-(n-1-i)*7*DAY); }
+function weeksInRange(){ const r=RANGES.find(x=>x[0]===trRange); if(r[2]) return Math.ceil(r[2]/7);
+  const all=[...db.gym,...db.tread].map(e=>tOf(e.date)); if(!all.length) return 8;
+  return Math.min(52,Math.max(4,Math.round((mondayOf(Date.now())-mondayOf(Math.min(...all)))/(7*DAY))+1)); }
+
+function renderTrends(){
+  $('#trRange').innerHTML=RANGES.map(([k,l])=>`<button class="chip${k===trRange?' on':''}" data-r="${k}">${l}</button>`).join('');
+  $('#trRange').querySelectorAll('button').forEach(b=>b.onclick=()=>{ trRange=b.dataset.r; try{localStorage.setItem('gymlog.range',trRange);}catch(e){} renderTrends(); });
+  if(!db.gym.length && !db.tread.length){ $('#trends').innerHTML='<div class="card muted">Noch keine Einträge – nach den ersten Trainings siehst du hier deine Entwicklung.</div>'; return; }
+  const since=rangeStart(), inR=e=>tOf(e.date)>=since-DAY/2;
+  const nW=weeksInRange(), wks=weekBuckets(nW);
+  const charts=[];
+
+  /* Aktivität: Trainingstage je Woche (Gym oder Laufband) */
+  const dayset={}; [...db.gym,...db.tread].forEach(e=>dayset[e.date]=1);
+  const act=wks.map(t=>({t, v:Object.keys(dayset).filter(d=>mondayOf(tOf(d))===t).length, label:'Woche ab '+fmtShort(t)}));
+  const doneWeeks=act.slice(0,-1), avgDays=doneWeeks.length?doneWeeks.reduce((a,w)=>a+w.v,0)/doneWeeks.length:act[0].v;
+  let streak=0; for(let i=act.length-2;i>=0&&act[i].v>0;i--) streak++; if(act[act.length-1].v>0) streak++;
+  const cAct=barChart('chAct',act,v=>num(v,1).replace(/,0$/,'')+' Tage',Math.max(4,...act.map(w=>w.v))); charts.push(cAct);
+
+  /* Kraft je Übung */
+  let ups=0, total=0;
+  const exRows=db.settings.exercises.map(ex=>{
+    const all=db.gym.filter(e=>e.exId===ex.id).sort((a,b)=>a.ts-b.ts);
+    if(!all.length) return `<div class="tr-ex" style="opacity:.55"><span class="ico">${iconFor(ex.name)}</span><div><div class="nm">${esc(ex.name)}</div><div class="sub">noch keine Einheit</div></div><span></span></div>`;
+    const list=all.filter(inR), base=[...all].reverse().find(e=>!inR(e)) || list[0] || all[0];
+    const last=all[all.length-1], show=list.length?list:[last];
+    const dw=workW(last)-workW(base); total++; if(dw>0) ups++;
+    // seit wann gleiches Gewicht?
+    let k=all.length-1; while(k>0 && workW(all[k-1])===workW(last)) k--;
+    const sameWeeks=Math.floor((tOf(last.date)-tOf(all[k].date))/(7*DAY));
+    const sub = dw>0 ? `<span class="delta up">▲ +${kg(dw)}</span>`
+              : dw<0 ? `<span class="delta">▼ −${kg(-dw)}</span>`
+              : sameWeeks>=3 ? `gleich seit ${sameWeeks} Wo.` : `± 0 kg`;
+    return `<button class="tr-ex" data-trex="${ex.id}"><span class="ico">${iconFor(ex.name)}</span>
+      <div><div class="nm">${esc(ex.name)}</div><div class="sub"><b>${kg(workW(last))}</b> · ${sub}</div></div>${sparkSvg(show.map(workW))}</button>`;
+  }).join('');
+
+  /* Laufband: Schrittäquivalent je Woche */
+  const tw=wks.map(t=>{ const xs=db.tread.filter(x=>mondayOf(tOf(x.date))===t); const c=xs.map(x=>calcSegs(segsOf(x)));
+    return {t, v:c.reduce((a,b)=>a+b.eq,0), min:c.reduce((a,b)=>a+b.minutes,0), n:xs.length, label:`Woche ab ${fmtShort(t)} · ${xs.length}× · ${num(c.reduce((a,b)=>a+b.minutes,0),0)} min`}; });
+  const hasTread=db.tread.some(inR);
+  const cTr=barChart('chTread',tw,v=>Math.round(v/1000)+'k Schritte'); if(hasTread) charts.push(cTr);
+  const trSum=db.tread.filter(inR).map(x=>calcSegs(segsOf(x)));
+  const trKm=trSum.reduce((a,c)=>a+c.km,0), trMin=trSum.reduce((a,c)=>a+c.minutes,0);
+
+  /* Körpergewicht kompakt */
+  const wl=[...db.weight].sort((a,b)=>a.date.localeCompare(b.date)).filter(inR);
+  let wCard='';
+  if(wl.length>=2){ const cW=lineChart('chW',wl.map(w=>({t:tOf(w.date),v:w.kg,label:fmtDate(w.date)})),v=>num(v)+' kg'); charts.push(cW);
+    const d=wl[wl.length-1].kg-wl[0].kg;
+    wCard=`<h2>Körpergewicht</h2><div class="card"><div class="row"><span class="muted">im Zeitraum</span><b>${d>0?'+':d<0?'−':'±'}${num(Math.abs(d))} kg</b></div>${cW.html}</div>`; }
+
+  $('#trends').innerHTML=`
+    <div class="stats" style="margin-top:0">
+      <div class="stat"><small>Trainingstage / Woche</small><b>${num(avgDays,1)}</b><small>${streak>1?`${streak} Wochen am Stück aktiv`:'Ø im Zeitraum'}</small></div>
+      <div class="stat"><small>Stärker geworden</small><b>${ups} / ${total}</b><small>Übungen mit mehr Gewicht</small></div>
+    </div>
+    <h2>Trainingstage pro Woche</h2><div class="card"><div class="row muted" style="margin-bottom:6px"><span>- - - Durchschnitt</span><span>Ø ${num(avgDays,1)} Tage</span></div>${cAct.html}</div>
+    <h2>Kraft · Arbeitsgewicht</h2><div class="card" style="padding-top:2px;padding-bottom:2px">${exRows}</div>
+    ${hasTread?`<h2>Laufband · Schrittäquivalent pro Woche</h2><div class="card">
+      <div class="row muted" style="margin-bottom:6px"><span>${trSum.length} Einheiten · ${num(trMin,0)} min · ${num(trKm,1)} km</span><span>Ø ${Math.round(tw.reduce((a,w)=>a+w.v,0)/tw.length/1000)}k / Wo.</span></div>${cTr.html}</div>`:''}
+    ${wCard}`;
+  charts.forEach(c=>c.bind());
+  $('#trends').querySelectorAll('[data-trex]').forEach(b=>b.onclick=()=>openExTrend(b.dataset.trex));
+}
+
+/* Detail einer Übung: großes Diagramm + Einheiten */
+function openExTrend(exId){
+  const ex=db.settings.exercises.find(e=>e.id===exId);
+  const all=db.gym.filter(e=>e.exId===exId).sort((a,b)=>a.ts-b.ts);
+  const pts=all.map(e=>({t:tOf(e.date),v:workW(e),label:fmtDate(e.date)+' · '+e.sets.map(s=>num(s.w)+'×'+s.r).join(' · ')}));
+  const vol=all.map(volume), best=Math.max(...all.map(workW));
+  const ch = pts.length>=2 ? lineChart('chEx',pts,v=>kg(v)) : null;
+  const sh=$('#sheet');
+  sh.innerHTML=`<div class="row"><h1 style="font-size:20px">${esc(ex.name)}</h1><button class="iconbtn" id="closeSheet">✕</button></div>
+    <div class="stats">
+      <div class="stat"><small>Aktuell</small><b>${kg(workW(all[all.length-1]))}</b><small>Bestwert ${kg(best)}</small></div>
+      <div class="stat"><small>Seit Beginn</small><b>${(()=>{const d=workW(all[all.length-1])-workW(all[0]);return (d>0?'+':d<0?'−':'±')+kg(Math.abs(d));})()}</b><small>${all.length} Einheiten</small></div>
+    </div>
+    <h2>Arbeitsgewicht</h2><div class="card">${ch?ch.html:'<div class="muted">Ab zwei Einheiten erscheint hier der Verlauf.</div>'}</div>
+    <h2>Einheiten</h2><div class="card list">${[...all].reverse().map((e,i,a)=>`<div class="item row"><span>${fmtDate(e.date)}</span><span class="muted">${e.sets.map(s=>num(s.w)+'×'+s.r).join(' · ')} · Vol. ${Math.round(volume(e)).toLocaleString('de-AT')}</span></div>`).join('')}</div>`;
+  $('#closeSheet').onclick=closeSheet;
+  openSheet(); if(ch) ch.bind();
+}
+
+/* ---------- Tagebuch (bisheriges Log, eingeklappt) ---------- */
 function renderHistory(){
+  renderTrends();
   const days = {};
   db.gym.forEach(e=>(days[e.date]=days[e.date]||{gym:[],tread:[]}).gym.push(e));
   db.tread.forEach(e=>(days[e.date]=days[e.date]||{gym:[],tread:[]}).tread.push(e));
   db.weight.forEach(w=>(days[w.date]=days[w.date]||{gym:[],tread:[]}).kg=w.kg);
   const keys = Object.keys(days).sort().reverse();
   if(!keys.length){ $('#history').innerHTML='<div class="card muted">Noch keine Einträge.</div>'; return; }
-  const exName = id => (db.settings.exercises.find(x=>x.id===id)||{name:'(gelöschte Übung)'}).name;
   $('#history').innerHTML = keys.slice(0,60).map(k=>{
     const d=days[k];
     return `<div class="card day"><div class="row"><b>${fmtDate(k)}</b>${d.kg?`<span class="muted">⚖️ ${num(d.kg)} kg</span>`:''}</div>
