@@ -190,7 +190,7 @@ details.log summary::after{content:" ▸"}details.log[open] summary::after{conte
 const KEY = 'gymlog.v1';
 const DEFAULT_EX = [
   ['Brustpresse',10,5],['Latzug',10,5],['Rudern (Low Row)',10,5],['Schulterpresse',10,5],
-  ['Pallof Press',12,2.5],['Beinpresse',10,5],['Beinbeuger',10,5],['Rückenstrecker',12,5]
+  ['Pallof Press',12,2.5],['Beinpresse',10,10],['Beinbeuger',10,5],['Rückenstrecker',12,5]
 ].map(([name,target,inc],i)=>({id:'ex'+(i+1),name,target,inc}));
 
 function load(){
@@ -199,6 +199,8 @@ function load(){
 }
 let db = load();
 db.weight = db.weight || [];
+/* einmalig: Beinpresse geht in 10-kg-Schritten */
+if(!db.settings.incFix1){ db.settings.exercises.forEach(e=>{ if(/beinpresse|leg ?press/i.test(e.name) && e.inc===5) e.inc=10; }); db.settings.incFix1=1; try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){} }
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){ alertToast('Speichern fehlgeschlagen'); } }
 
 const $ = s => document.querySelector(s);
@@ -706,7 +708,7 @@ function openSettings(){
     sh.innerHTML = `<div class="row"><h1 style="font-size:20px">Einstellungen</h1><button class="iconbtn" id="closeSheet">✕</button></div>
     <div class="field"><label>Körpergröße (cm) – für die Schrittlänge</label><input type="number" class="plain" id="hIn" value="${db.settings.heightCm}"></div>
     <h2>Übungen</h2>
-    <div class="exedit muted" style="font-size:12px"><span>Name</span><span>Ziel-Wdh.</span><span>+kg</span><span></span></div>
+    <div class="exedit muted" style="font-size:12px"><span>Name</span><span>Ziel-Wdh.</span><span>kg-Schritt</span><span></span></div>
     ${exs.map((e,i)=>`<div class="exedit"><input type="text" data-i="${i}" data-f="name" value="${esc(e.name)}"><input type="number" class="plain" data-i="${i}" data-f="target" value="${e.target}"><input type="number" step="0.5" class="plain" data-i="${i}" data-f="inc" value="${e.inc}"><button class="del" data-rm="${i}">✕</button></div>`).join('')}
     <button class="big sec" id="addEx" style="height:46px">+ Übung hinzufügen</button>
     <button class="big" id="saveSet">Speichern</button>
