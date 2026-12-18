@@ -1,0 +1,27 @@
+name: Firebase Functions deployen
+on:
+  push:
+    branches: [main]
+    paths: ['functions/**', 'firebase.json', '.github/workflows/deploy-functions.yml']
+  workflow_dispatch:
+concurrency: deploy-functions
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      PROJECT: weight-monitoring-2ba63
+      SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Deployen
+        run: |
+          if [ -z "$SA" ]; then echo "::warning::Secret FIREBASE_SERVICE_ACCOUNT fehlt noch – nichts deployt."; exit 0; fi
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          cd functions && npm install --no-audit --no-fund && node derive-vapid.mjs "$RUNNER_TEMP/sa.json" && cd ..
+          npx -y firebase-tools@latest deploy --only functions --project "$PROJECT" --force --non-interactive
+      - name: Aufräumen
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json" functions/.env

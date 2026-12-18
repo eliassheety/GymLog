@@ -25,6 +25,6 @@ Einmalig einrichten (am Computer, im Repo-Ordner):
 1. `cd functions && npm install && npm run setup && cd ..` – erzeugt die Push-Schlüssel in `functions/.env` (nicht auf GitHub!)
 2. `firebase use --add` → Firebase-Projekt auswählen
 3. `firebase deploy --only functions`
-4. Die angezeigte URL der Funktion `timer` in `docs/index.html` bei `PUSH_URL` eintragen.
+Automatisch: GitHub Action `.github/workflows/deploy-functions.yml` deployt bei jeder Änderung in `functions/` (braucht das Secret `FIREBASE_SERVICE_ACCOUNT`). Die Push-Schlüssel werden daraus abgeleitet.
 
 `functions/.env` gut aufheben: Neue Schlüssel funktionieren auch, dann meldet sich das Handy einfach neu an.

@@ -740,16 +740,16 @@ const fmtT=sec=>String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).pa
 let tSched=[], tAudioOn=false;
 /* Push-Benachrichtigung bei gesperrtem Handy (Firebase-Funktion "timer", siehe functions/).
    Leer = ausgeschaltet. */
-const PUSH_URL='';
+const PUSH_URL='https://europe-west1-weight-monitoring-2ba63.cloudfunctions.net/timer';
 let pushId=null;
 const b64u=s=>{ const p='='.repeat((4-s.length%4)%4), r=atob((s+p).replace(/-/g,'+').replace(/_/g,'/')); return Uint8Array.from(r,c=>c.charCodeAt(0)); };
 async function pushSub(){
   if(!PUSH_URL || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return null;
-  if(Notification.permission==='default'){ const p=await Notification.requestPermission(); if(p!=='granted'){ alertToast('Ohne Benachrichtigungen piept es nur bei offener App'); return null; } }
-  if(Notification.permission!=='granted') return null;
-  const reg=await navigator.serviceWorker.ready;
+  if(Notification.permission==='denied') return null;
   let key=null; try{ key=localStorage.getItem('gymlog.vapid'); }catch(e){}
-  if(!key){ key=(await (await fetch(PUSH_URL)).json()).publicKey; try{ localStorage.setItem('gymlog.vapid',key); }catch(e){} }
+  if(!key){ key=(await (await fetch(PUSH_URL)).json()).publicKey; if(!key) return null; try{ localStorage.setItem('gymlog.vapid',key); }catch(e){} }
+  if(Notification.permission==='default'){ const p=await Notification.requestPermission(); if(p!=='granted'){ alertToast('Ohne Benachrichtigungen piept es nur bei offener App'); return null; } }
+  const reg=await navigator.serviceWorker.ready;
   let sub=await reg.pushManager.getSubscription();
   if(sub && sub.options && sub.options.applicationServerKey){ const a=new Uint8Array(sub.options.applicationServerKey), b=b64u(key); if(a.length!==b.length || a.some((x,i)=>x!==b[i])){ await sub.unsubscribe(); sub=null; } }
   if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:b64u(key)});
@@ -761,6 +761,7 @@ async function pushStart(){
     const sub=await pushSub(); if(!sub) return;
     const id=Date.now().toString(36)+Math.random().toString(36).slice(2,10);
     const r=await fetch(PUSH_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'start',id,sub,seconds:Math.round((tEnd-Date.now())/1000)}),keepalive:true});
+    if(r.status===400 || r.status===410){ try{ localStorage.removeItem('gymlog.vapid'); }catch(e){} }
     if(r.ok){ pushId=id; try{ if(!localStorage.getItem('gymlog.pushok')){ localStorage.setItem('gymlog.pushok','1'); alertToast('🔔 Meldet sich auch bei gesperrtem Handy'); } }catch(e){} }
   }catch(e){ pushId=null; }
 }
