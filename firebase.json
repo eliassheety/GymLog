@@ -1,1 +1,33 @@
-{"hosting":{"public":"docs","ignore":["firebase.json","**/.*"],"headers":[{"source":"**/*.@(html|js|webmanifest)","headers":[{"key":"Cache-Control","value":"no-cache"}]}]}}
+{
+  "hosting": {
+    "public": "docs",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "functions/**"
+    ],
+    "headers": [
+      {
+        "source": "**/*.@(html|js|webmanifest)",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      }
+    ]
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "*.log",
+        ".env.local"
+      ]
+    }
+  ]
+}

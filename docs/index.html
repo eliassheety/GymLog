@@ -738,6 +738,35 @@ const fmtT=sec=>String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).pa
    Kein <audio>-Element → das Handy übernimmt nicht den Ton-Fokus, Musik läuft weiter
    (auf dem iPhone zusätzlich Audio-Session "ambient" = mit anderer Musik mischen). */
 let tSched=[], tAudioOn=false;
+/* Push-Benachrichtigung bei gesperrtem Handy (Firebase-Funktion "timer", siehe functions/).
+   Leer = ausgeschaltet. */
+const PUSH_URL='';
+let pushId=null;
+const b64u=s=>{ const p='='.repeat((4-s.length%4)%4), r=atob((s+p).replace(/-/g,'+').replace(/_/g,'/')); return Uint8Array.from(r,c=>c.charCodeAt(0)); };
+async function pushSub(){
+  if(!PUSH_URL || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return null;
+  if(Notification.permission==='default'){ const p=await Notification.requestPermission(); if(p!=='granted'){ alertToast('Ohne Benachrichtigungen piept es nur bei offener App'); return null; } }
+  if(Notification.permission!=='granted') return null;
+  const reg=await navigator.serviceWorker.ready;
+  let key=null; try{ key=localStorage.getItem('gymlog.vapid'); }catch(e){}
+  if(!key){ key=(await (await fetch(PUSH_URL)).json()).publicKey; try{ localStorage.setItem('gymlog.vapid',key); }catch(e){} }
+  let sub=await reg.pushManager.getSubscription();
+  if(sub && sub.options && sub.options.applicationServerKey){ const a=new Uint8Array(sub.options.applicationServerKey), b=b64u(key); if(a.length!==b.length || a.some((x,i)=>x!==b[i])){ await sub.unsubscribe(); sub=null; } }
+  if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:b64u(key)});
+  return sub.toJSON();
+}
+async function pushStart(){
+  pushId=null;
+  try{
+    const sub=await pushSub(); if(!sub) return;
+    const id=Date.now().toString(36)+Math.random().toString(36).slice(2,10);
+    const r=await fetch(PUSH_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'start',id,sub,seconds:Math.round((tEnd-Date.now())/1000)}),keepalive:true});
+    if(r.ok){ pushId=id; try{ if(!localStorage.getItem('gymlog.pushok')){ localStorage.setItem('gymlog.pushok','1'); alertToast('🔔 Meldet sich auch bei gesperrtem Handy'); } }catch(e){} }
+  }catch(e){ pushId=null; }
+}
+function pushCancel(){ if(!pushId||!PUSH_URL) return; const id=pushId; pushId=null;
+  try{ fetch(PUSH_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'cancel',id}),keepalive:true}); }catch(e){} }
+
 function softBeeps(at){
   const nodes=[];
   [0,0.45,0.9].forEach(d=>{ const o=actx.createOscillator(), g=actx.createGain(); o.type='sine'; o.frequency.value=587; o.connect(g); g.connect(actx.destination);
@@ -759,14 +788,14 @@ function timerTick(){
   const left=Math.max(0,Math.ceil((tEnd-Date.now())/1000));
   $('#timerTxt').textContent=fmtT(left);
   $('#timerBtn').style.setProperty('--p',(100*(TIMER_SEC-left)/TIMER_SEC)+'%');
-  if(left<=0){ clearInterval(tTick); tEnd=0; const b=$('#timerBtn'); b.classList.remove('run'); b.classList.add('ring'); $('#timerTxt').textContent='Los!';
+  if(left<=0){ const late=Date.now()-tEnd>2500; clearInterval(tTick); tEnd=0; if(late){ timerAudioStop(); tAudioOn=true; } pushId=null; const b=$('#timerBtn'); b.classList.remove('run'); b.classList.add('ring'); $('#timerTxt').textContent='Los!';
     if(!tAudioOn) beep(); tSched=[]; tAudioOn=false; try{ navigator.vibrate && navigator.vibrate([300,150,300,150,300]); }catch(e){}
     tRingT=setTimeout(timerReset,6000); }
 }
 $('#timerBtn').onclick=()=>{
-  if(tEnd || $('#timerBtn').classList.contains('ring')){ timerReset(); return; }   // läuft → antippen stoppt
+  if(tEnd || $('#timerBtn').classList.contains('ring')){ if(tEnd) pushCancel(); timerReset(); return; }   // läuft → antippen stoppt
   tEnd=Date.now()+TIMER_SEC*1000; $('#timerBtn').classList.add('run'); $('#timerBtn').setAttribute('aria-label','Timer stoppen');
-  timerAudioStart(); timerTick(); tTick=setInterval(timerTick,250);
+  timerAudioStart(); timerTick(); tTick=setInterval(timerTick,250); pushStart();
 };
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden && tEnd) timerTick(); });
 timerReset();
