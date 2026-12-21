@@ -1,4 +1,4 @@
-const C='gymlog-v14';
+const C='gymlog-v15';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(['./','index.html','manifest.webmanifest','icon.svg'])))});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 // Netz zuerst (immer neueste Version), offline aus dem Cache
