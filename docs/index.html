@@ -88,7 +88,19 @@ nav button.on{color:var(--accent);background:#2a2716}
 .unit{font-size:11px;color:var(--muted);text-align:center;margin-top:2px}
 .hint{background:#2f2c1c;border:1px solid #6b5a14;color:var(--warn);border-radius:12px;padding:10px 12px;margin:10px 0;font-size:14px}
 input[type=text],input[type=number].plain{width:100%;height:44px;border-radius:10px;border:1px solid var(--line);background:#1f2023;color:var(--text);font:inherit;padding:0 10px}
-.exedit{display:grid;grid-template-columns:1fr 64px 64px 36px;gap:6px;align-items:center;margin:6px 0}
+.grp{grid-column:1/-1;display:flex;align-items:center;gap:10px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em;font-size:13px;margin:12px 0 0}
+.grp::after{content:'';flex:1;height:1px;background:var(--line)}
+.tile.opt{background:transparent;border-style:dashed}
+.tile.opt.done{background:linear-gradient(180deg,#33301f,var(--card));border-style:solid}
+.tile.pz{opacity:.5}
+.tile.next{border-color:var(--accent);border-style:solid}
+.tile .badge{display:inline-block;vertical-align:1px;margin-right:2px;background:var(--accent);color:#111;font-size:11px;font-weight:800;border-radius:6px;padding:2px 6px;text-transform:uppercase}
+.tile .ago{color:var(--text);font-weight:600}
+.tile.next .ago{color:var(--accent)}
+.exedit .std{width:36px;height:42px;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--muted);font:inherit;font-weight:800}
+.exedit .std.pz{color:var(--text)}
+.exedit .std.on{background:var(--accent);color:#111;border-color:var(--accent)}
+.exedit{display:grid;grid-template-columns:1fr 56px 56px 36px 36px;gap:6px;align-items:center;margin:6px 0}
 .exedit input{height:42px}
 .seg{border:1px solid var(--line);border-radius:14px;padding:10px;margin-bottom:10px;background:var(--card2)}
 .seg .head{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:14px;margin-bottom:6px}
@@ -201,6 +213,8 @@ let db = load();
 db.weight = db.weight || [];
 /* einmalig: Beinpresse geht in 10-kg-Schritten */
 if(!db.settings.incFix1){ db.settings.exercises.forEach(e=>{ if(/beinpresse|leg ?press/i.test(e.name) && e.inc===5) e.inc=10; }); db.settings.incFix1=1; try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){} }
+/* einmalig: Standardübungen markieren (Rest = nach Wahl) */
+if(!db.settings.coreFix1){ db.settings.exercises.forEach(e=>{ e.core=/brust|latzug|lat ?pull|rudern|row|beinpresse|leg ?press|beinbeuger|leg ?curl/i.test(e.name); if(/rücken|ruecken|lower back|back ext/i.test(e.name)) e.paused=true; }); db.settings.coreFix1=1; try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){} }
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){ alertToast('Speichern fehlgeschlagen'); } }
 
 const $ = s => document.querySelector(s);
@@ -248,28 +262,47 @@ function sessionOrder(){
   const doneAt=id=>{ const e=db.gym.find(e=>e.exId===id && e.date===t); return e?e.ts:0; };
   return [...ex.filter(e=>doneAt(e.id)).sort((a,b)=>doneAt(a.id)-doneAt(b.id)), ...ex.filter(e=>!doneAt(e.id))];
 }
-function tileOrder(){ return arranging ? db.settings.exercises : sessionOrder(); }
+const lastDate = id => { const e=lastEntry(id); return e ? e.date : ''; };
+const daysAgo = iso => Math.round((new Date(today()+'T12:00')-new Date(iso+'T12:00'))/864e5);
+const agoText = iso => { if(!iso) return 'noch nie'; const d=daysAgo(iso); return d===0?'heute':d===1?'gestern':`vor ${d} Tagen`; };
+/* Liste mit Trenner: [Übung…, 'SEP', Übung…]. Erledigte zuerst (Reihenfolge wie gemacht), dann offene Standardübungen,
+   dann „Nach Wahl“ – die am längsten nicht gemachte zuerst. */
+function tileOrder(){
+  const ex=db.settings.exercises;
+  if(arranging){ const c=ex.filter(e=>e.core), o=ex.filter(e=>!e.core); return o.length&&c.length ? [...c,'SEP',...o] : ex; }   // Pausierte bleiben beim Anordnen bei „Nach Wahl“
+  const t=today(), isDone=id=>db.gym.some(e=>e.exId===id && e.date===t);
+  const ord=sessionOrder(), done=ord.filter(e=>isDone(e.id)), core=ord.filter(e=>!isDone(e.id)&&e.core);
+  const opt=ord.filter(e=>!isDone(e.id)&&!e.core&&!e.paused).sort((a,b)=>lastDate(a.id).localeCompare(lastDate(b.id)));
+  const pz=ord.filter(e=>!isDone(e.id)&&!e.core&&e.paused);
+  return opt.length||pz.length ? [...done,...core,'SEP',...opt,...(pz.length?['PSEP',...pz]:[])] : [...done,...core];
+}
 function renderTiles(){
   const t = today();
   const done = db.settings.exercises.filter(ex=>db.gym.some(e=>e.exId===ex.id && e.date===t)).length;
-  $('#gymToday').textContent = arranging ? 'Kachel ziehen zum Verschieben' : done ? `Heute: ${done} von ${db.settings.exercises.length} erledigt` : 'Tippe auf eine Übung, um sie einzutragen.';
+  const isDoneT = ex=>db.gym.some(e=>e.exId===ex.id && e.date===t), coreEx=db.settings.exercises.filter(e=>e.core);
+  const coreDone=coreEx.filter(isDoneT).length, optDone=done-coreDone;
+  $('#gymToday').textContent = arranging ? 'Kachel ziehen zum Verschieben' : done ? (coreEx.length?`Heute: ${coreDone} von ${coreEx.length} Standard${optDone?` · +${optDone} nach Wahl`:''}`:`Heute: ${done} erledigt`) : 'Tippe auf eine Übung, um sie einzutragen.';
+  const order=tileOrder(); const sep=order.indexOf('SEP'), nx=sep<0?null:order[sep+1], nextId = arranging||!nx||nx==='PSEP' ? null : nx.id;
   $('#arrangeBtn').textContent = arranging ? '✓ Fertig' : '✥ Anordnen';
   $('#arrangeBtn').classList.toggle('on', arranging);
   $('#tiles').classList.toggle('arrange', arranging);
   // FLIP: alte Positionen merken, danach sanft an die neue Stelle gleiten lassen
   const before={}; $('#tiles').querySelectorAll('.tile').forEach(el=>before[el.dataset.ex]=el.getBoundingClientRect());
-  $('#tiles').innerHTML = tileOrder().map(ex=>{
+  $('#tiles').innerHTML = order.map(ex=>{
+    if(ex==='SEP') return `<div class="grp">Nach Wahl</div>`;
+    if(ex==='PSEP') return `<div class="grp">Pausiert</div>`;
     const todayE = db.gym.find(e=>e.exId===ex.id && e.date===t);
     const last = lastEntry(ex.id);
     const due = !todayE && progressDue(ex, last);
     const s = last ? last.sets.map(x=>x.r).join('/') : '';
     const w = todayE ? todayE.sets[0].w : last ? (due ? last.sets[0].w + ex.inc : last.sets[0].w) : null;
-    return `<button class="tile ${todayE?'done':''} ${dragId===ex.id?'drag':''}" data-ex="${ex.id}">
+    const opt=!ex.core, next=ex.id===nextId && !todayE, pz=opt&&ex.paused&&!todayE;
+    return `<button class="tile ${todayE?'done':''} ${opt?'opt':''} ${pz?'pz':''} ${next?'next':''} ${dragId===ex.id?'drag':''}" data-ex="${ex.id}">
       ${arranging?'<span class="grip">⠿</span>':todayE?'<span class="check">✓</span>':''}
       <div class="name"><span class="ico">${iconFor(ex.name)}</span><span>${esc(ex.name)}</span></div>
       ${w!==null?`<div class="w ${due?'up':''}">${num(w,2)} <small>kg${due?' ↑':''}</small></div>`:''}
       ${ex.setup?`<div class="setup">⚙︎ ${esc(ex.setup)}</div>`:''}
-      <div class="last">${last ? `Zuletzt: ${s} Wdh. · ${last.date===t?'heute':fmtDate(last.date)}` : 'noch keine Daten'}</div>
+      <div class="last">${pz ? `pausiert · zuletzt ${agoText(last&&last.date)}` : opt && !todayE ? `${next?'<span class="badge">dran</span> ':''}<span class="ago">${agoText(last&&last.date)}</span>${last?` · ${s} Wdh.`:''}` : last ? `Zuletzt: ${s} Wdh. · ${last.date===t?'heute':fmtDate(last.date)}` : 'noch keine Daten'}</div>
     </button>`;
   }).join('');
   if(dragId) return;
@@ -312,7 +345,7 @@ function dragMove(e){
   dEl.style.pointerEvents='';
   if(over && over.dataset.ex!==dragId){
     const ex=db.settings.exercises, from=ex.findIndex(x=>x.id===dragId), to=ex.findIndex(x=>x.id===over.dataset.ex);
-    const [m]=ex.splice(from,1); ex.splice(to,0,m);
+    const tgtCore=!!ex[to].core; const [m]=ex.splice(from,1); m.core=tgtCore; ex.splice(to,0,m);   // in den anderen Bereich ziehen = Gruppe wechseln
     const id=dragId; dragId=null; renderTiles(); dragId=id;     // mit Gleit-Animation der anderen Kacheln
     $(`#tiles .tile[data-ex="${dragId}"]`).classList.add('drag');
   }
@@ -709,8 +742,9 @@ function openSettings(){
     sh.innerHTML = `<div class="row"><h1 style="font-size:20px">Einstellungen</h1><button class="iconbtn" id="closeSheet">✕</button></div>
     <div class="field"><label>Körpergröße (cm) – für die Schrittlänge</label><input type="number" class="plain" id="hIn" value="${db.settings.heightCm}"></div>
     <h2>Übungen</h2>
-    <div class="exedit muted" style="font-size:12px"><span>Name</span><span>Ziel-Wdh.</span><span>kg-Schritt</span><span></span></div>
-    ${exs.map((e,i)=>`<div class="exedit"><input type="text" data-i="${i}" data-f="name" value="${esc(e.name)}"><input type="number" class="plain" data-i="${i}" data-f="target" value="${e.target}"><input type="number" step="0.5" class="plain" data-i="${i}" data-f="inc" value="${e.inc}"><button class="del" data-rm="${i}">✕</button></div>`).join('')}
+    <div class="exedit muted" style="font-size:12px"><span>Name</span><span>Ziel-Wdh.</span><span>kg-Schritt</span><span title="Standardübung">Std.</span><span></span></div>
+    ${exs.map((e,i)=>`<div class="exedit"><input type="text" data-i="${i}" data-f="name" value="${esc(e.name)}"><input type="number" class="plain" data-i="${i}" data-f="target" value="${e.target}"><input type="number" step="0.5" class="plain" data-i="${i}" data-f="inc" value="${e.inc}"><button class="std ${e.core?'on':e.paused?'pz':''}" data-core="${i}" aria-label="Standard, nach Wahl oder pausiert">${e.core?'✓':e.paused?'⏸':''}</button><button class="del" data-rm="${i}">✕</button></div>`).join('')}
+    <div class="muted" style="font-size:13px">Std.: antippen schaltet um – ✓ Standardübung (oben) · leer = nach Wahl · ⏸ pausiert (unten, wird nie als „dran“ markiert).</div>
     <button class="big sec" id="addEx" style="height:46px">+ Übung hinzufügen</button>
     <button class="big" id="saveSet">Speichern</button>
     <h2>Datensicherung</h2>
@@ -719,6 +753,9 @@ function openSettings(){
     <button class="big sec" id="importBtn">Backup importieren</button>
     <input type="file" id="importFile" accept="application/json" class="hidden">`;
     sh.querySelectorAll('.exedit input').forEach(inp=>inp.oninput=()=>{ const e=exs[+inp.dataset.i], f=inp.dataset.f; e[f]= f==='name'?inp.value:parseFloat(inp.value)||0; });
+    sh.querySelectorAll('[data-core]').forEach(b=>b.onclick=()=>{ const e=exs[+b.dataset.core];
+      if(e.core){ e.core=false; e.paused=false; } else if(!e.paused){ e.paused=true; } else { e.paused=false; e.core=true; }
+      b.className='std '+(e.core?'on':e.paused?'pz':''); b.textContent=e.core?'✓':e.paused?'⏸':''; });
     sh.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ exs.splice(+b.dataset.rm,1); draw(); });
     $('#addEx').onclick=()=>{ exs.push({id:uid(),name:'Neue Übung',target:10,inc:5}); draw(); };
     $('#closeSheet').onclick=closeSheet;
